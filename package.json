@@ -1,0 +1,31 @@
+{
+  "name": "@quixotic_mnemonics/module-nyla",
+  "version": "1.0.0",
+  "description": "Graduated moderation: heat accrues per violation, decays hourly, and mutes at a threshold.",
+  "license": "MIT",
+  "private": false,
+  "type": "module",
+  "files": [
+    "dist",
+    "assets",
+    "locales",
+    "manifest.json"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@quixotic_mnemonics/swastik": "^0.1.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^3.0.0"
+  }
+}

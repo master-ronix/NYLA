@@ -1,0 +1,37 @@
+{
+  "name": "nyla",
+  "version": "1.0.0",
+  "description": "Graduated moderation: heat accrues per violation, decays hourly, and mutes at a threshold.",
+  "tier": "marketplace",
+  "visibility": "public",
+  "marketplaceCategory": "security",
+  "intents": ["MessageContent", "GuildMembers"],
+  "partials": [],
+  "commands": [
+    { "name": "nyla-status", "description": "Show a member's heat, violations and mute state", "guildOnly": true, "ephemeral": true },
+    { "name": "nyla-wordlist", "description": "Add or remove a word from a tier, or the whitelist", "guildOnly": true, "ephemeral": true },
+    { "name": "nyla-reset", "description": "Reset a member's heat and lift their mute", "guildOnly": true, "ephemeral": true }
+  ],
+  "events": ["messageCreate", "guildMemberUpdate"],
+  "repositories": ["HeatRepository"],
+  "jobs": [],
+  "tasks": [],
+  "routes": [],
+  "middleware": [],
+  "components": [],
+  "migrations": ["001_nyla_heat"],
+  "locales": ["en-US"],
+  "config": {
+    "softHeat": 5,
+    "badHeat": 10,
+    "banHeat": 20,
+    "muteThreshold": 50,
+    "unmuteThreshold": 10,
+    "decayPerHour": 5,
+    "muteRoleId": null,
+    "logChannelId": null,
+    "deleteOnBanWord": true
+  },
+  "eventsCatalog": [],
+  "render": { "contract": "blocks" }
+}
