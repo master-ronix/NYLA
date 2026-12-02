@@ -1,7 +1,7 @@
 import { definePage } from '@quixotic_mnemonics/swastik';
 
 /** The `/nyla-wordlist` surface. Command data is drawn by the renderer; this page is the fallback surface. */
-export const nylawordlistPage = definePage({
+export const nylaWordlistPage = definePage({
   id: 'nyla-wordlist',
   render: async () => ({
     title: 'NYLA — wordlist',

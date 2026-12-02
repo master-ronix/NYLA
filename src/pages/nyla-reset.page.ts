@@ -1,7 +1,7 @@
 import { definePage } from '@quixotic_mnemonics/swastik';
 
 /** The `/nyla-reset` surface. Command data is drawn by the renderer; this page is the fallback surface. */
-export const nylaresetPage = definePage({
+export const nylaResetPage = definePage({
   id: 'nyla-reset',
   render: async () => ({
     title: 'NYLA — reset',

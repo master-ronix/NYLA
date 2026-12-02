@@ -1,7 +1,7 @@
 import { definePage } from '@quixotic_mnemonics/swastik';
 
 /** The `/nyla-status` surface. Command data is drawn by the renderer; this page is the fallback surface. */
-export const nylastatusPage = definePage({
+export const nylaStatusPage = definePage({
   id: 'nyla-status',
   render: async () => ({
     title: 'NYLA — status',

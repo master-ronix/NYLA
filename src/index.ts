@@ -11,7 +11,7 @@ import { nylaWordlistCommand } from './commands/nyla-wordlist.js';
 import { nylaStatusPage } from './pages/nyla-status.page.js';
 import { nylaResetPage } from './pages/nyla-reset.page.js';
 import { nylaWordlistPage } from './pages/nyla-wordlist.page.js';
-import manifestJson from '../manifest.json' with { type: 'json' };
+import manifestJson from './manifest.generated.js';
 
 export interface NylaModule extends SwastikModule {
   readonly commands: readonly CommandDeclaration[];
