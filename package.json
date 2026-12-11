@@ -1,6 +1,6 @@
 {
   "name": "@quixotic_mnemonics/module-nyla",
-  "version": "1.0.0",
+  "version": "1.1.2",
   "description": "Graduated moderation: heat accrues per violation, decays hourly, and mutes at a threshold.",
   "license": "MIT",
   "private": false,
