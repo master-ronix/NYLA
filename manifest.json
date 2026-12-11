@@ -1,6 +1,6 @@
 {
   "name": "nyla",
-  "version": "1.1.4",
+  "version": "1.2.0",
   "description": "Graduated moderation: heat accrues per violation, decays hourly, and mutes at a threshold.",
   "tier": "marketplace",
   "devUsername": "master-ronix",

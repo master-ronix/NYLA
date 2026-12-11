@@ -1,6 +1,6 @@
 {
   "name": "@quixotic_mnemonics/module-nyla",
-  "version": "1.1.4",
+  "version": "1.2.0",
   "description": "Graduated moderation: heat accrues per violation, decays hourly, and mutes at a threshold.",
   "license": "MIT",
   "private": false,
@@ -17,7 +17,7 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
-    "build": "node scripts/gen-manifest.mjs && tsc -p tsconfig.json",
+    "build": "node scripts/gen-manifest.mjs && esbuild src/index.ts --bundle --format=esm --platform=node --target=node20 --outfile=dist/index.js --log-level=warning",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "prepack": "npm run build",
@@ -27,6 +27,7 @@
     "@quixotic_mnemonics/swastik": "^0.1.0"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "typescript": "^5.9.3",
     "vitest": "^3.0.0"
   }
