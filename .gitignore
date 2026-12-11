@@ -5,3 +5,8 @@ dist-types/
 .env
 coverage/
 src/manifest.generated.ts
+
+# Build artefacts. A committed .tgz is a second, staler copy of the release asset, and
+# `gh release create ./*.tgz` will happily publish it under the new tag.
+*.tgz
+
