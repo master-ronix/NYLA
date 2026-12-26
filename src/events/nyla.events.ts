@@ -7,7 +7,7 @@
  */
 import type { ModerationEnv } from '../services/moderation.js';
 import { enforceVoice, moderateMessage, moderateNickname } from '../services/moderation.js';
-import { repository, serviceFor, settingsFor } from '../lib/runtime.js';
+import { heatStore, serviceFor, settingsFor } from '../lib/runtime.js';
 import type { GuildLike, MemberLike, MessageLike, VoiceStateLike } from '../lib/discord.js';
 
 /** The runtime provides it; the module's `lib` is ES-only, so it is declared rather than widening the build. */
@@ -18,20 +18,20 @@ export interface ModuleEventHandler {
   readonly handle: (...args: unknown[]) => Promise<void>;
 }
 
-let warnedNoDatabase = false;
+let warnedNoStore = false;
 
-function warnNoDatabase(): void {
-  if (warnedNoDatabase) return;
-  warnedNoDatabase = true;
+function warnNoStore(): void {
+  if (warnedNoStore) return;
+  warnedNoStore = true;
   console.log(
-    'nyla-no-database: this deployment granted NYLA no SQL (MODULE_SQL_GRANTS must include "nyla"), so it can neither read a word list nor record heat — every event is ignored',
+    'nyla-no-store: NYLA has neither the SQL grant nor its own config namespace in this deployment, so it can neither read a word list nor record heat — every event is ignored',
   );
 }
 
-/** The guild's settings, service and lists — or `undefined` when this deployment granted no database. */
+/** The guild's settings, service and lists — or `undefined` when this deployment gave the module no store. */
 async function environmentFor(guildId: string): Promise<ModerationEnv | undefined> {
-  if (repository() === undefined) {
-    warnNoDatabase();
+  if (heatStore() === undefined) {
+    warnNoStore();
     return undefined;
   }
   const settings = await settingsFor(guildId);

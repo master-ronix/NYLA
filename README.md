@@ -13,7 +13,19 @@ decays hourly, and a sustained pattern crosses a mute threshold.
 | Controls | 13 customId prefixes, every one gated on Administrator |
 | Icons | 11 emoji, `ui.icons`, drawn for this module |
 | Tables | `nyla_heat`, `nyla_words` — the module's own, and nothing else queries them |
-| Capability | `data.sql`, granted by the **deployment** (`MODULE_SQL_GRANTS=nyla`), never by the manifest |
+| Capability | `config.write` (baseline) always; `data.sql` only when the **deployment** grants it (`MODULE_SQL_GRANTS=nyla`) |
+
+## Where the ledger lives
+
+`data.sql` is granted by the DEPLOYMENT, never by the tier — a deployment that does not name `nyla` in
+`MODULE_SQL_GRANTS` hands the module no database at all. `config.write` is baseline for every tier, and
+`guild_configs` is a real table, so the module keeps its ledger in its **own config namespace** when SQL is
+not granted, and in its own tables (`nyla_heat`, `nyla_words`) when it is. One interface, chosen at load:
+the panels, the events and the service do not know which one they have.
+
+Grant the SQL to move the ledger to a row per member; the fallback is one JSON document per guild, which is
+the wrong shape past a few hundred members and is serialised per member in-process to keep concurrent
+messages from losing a heat increment.
 
 ## The hysteresis band is the point
 
@@ -148,6 +160,13 @@ structurally; nothing in this repository can prove the API accepts what they bui
   one toggle), `/badword`, `/banword`, `/softword` (paginated lists with an add control and a red delete
   control beside every word), `/pardon` (the renamed reset). Thirteen component handlers, eleven emoji drawn
   for the module. **Breaking:** the four `nyla-*` commands are gone.
+- **3.1.0** — a denied capability is an answer, not a crash. `tryResolve` on the guarded container THROWS
+  `ModuleCapabilityDeniedError` when a token is not granted; `onLoad` asked for `core.Db` first, the throw
+  escaped, the module logged `module-load-failed` and the config writer two lines below was never captured —
+  which is why every panel answered "this deployment granted NYLA no config writer". Resolution is wrapped;
+  a module with no SQL grant keeps its ledger in its own config namespace instead of moderating nothing.
+  The service serialises its read-modify-write per member, so two concurrent messages cannot lose a
+  heat increment.
 - **Also in 3.0.0** — `requiresDefer` removed. 2.0.0 declared it, and the host answers with a buffer
   (`sendBuffer`) before the middleware pipeline runs: the defer was a second acknowledgement and every
   command failed with `MODULE_ERROR` — "The reply to this interaction has already been sent or deferred".

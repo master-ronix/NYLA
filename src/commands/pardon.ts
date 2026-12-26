@@ -1,5 +1,5 @@
 import { defineCommand, type CommandPageData } from '@quixotic_mnemonics/swastik';
-import { repository, serviceFor, settingsFor } from '../lib/runtime.js';
+import { heatStore, serviceFor, settingsFor } from '../lib/runtime.js';
 import type { RenderBlock } from '../wordguard/blocks.js';
 import { guildIdOf, memberIdOf, type CommandInteractionLike } from './interaction.js';
 
@@ -45,12 +45,12 @@ export const pardonCommand = defineCommand({
     const interaction = rawInteraction as unknown as PardonInteraction;
     const guildId = guildIdOf(interaction) ?? context.identity.guildId ?? null;
     if (guildId === null) return say([{ kind: 'text', content: '**NYLA works in a guild only.**' }]);
-    if (repository() === undefined) {
+    if (heatStore() === undefined) {
       return say([
         {
           kind: 'text',
           content:
-            '**NYLA has no database access in this deployment.**\n-# `MODULE_SQL_GRANTS` must include `nyla`.',
+            '**NYLA has no store in this deployment.**\n-# Neither `MODULE_SQL_GRANTS` (SQL) nor its own config namespace is available — nothing can be saved or moderated.',
         },
       ]);
     }

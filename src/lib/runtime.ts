@@ -13,6 +13,8 @@ import { DEFAULT_SETTINGS, parseSettings, type NylaSettings } from '../config.js
 import type { HeatPolicy } from '../services/heat-policy.js';
 import { NylaService } from '../services/nyla-service.js';
 import { HeatRepository, type DbClientLike } from '../repositories/heat-repository.js';
+import { ConfigHeatStore } from '../repositories/config-store.js';
+import type { HeatStore } from '../services/nyla-service.js';
 
 /** The core's config surface for THIS module's namespace. Read-modify-write, scoped by execution context. */
 export interface ModuleConfigSurface {
@@ -35,11 +37,25 @@ interface Resolvable {
   resolve?: (token: symbol) => unknown;
 }
 
+/**
+ * Resolve a capability, or `undefined` when this deployment did not grant it.
+ *
+ * `tryResolve` is NOT a soft question on the guarded container: `withModuleCapabilities` returns `deny(token)`
+ * for a capability the tier or the deployment did not grant, and `deny` THROWS `ModuleCapabilityDeniedError`.
+ * On 2026-12-26 this module asked for `core.Db` first — `data.sql` is granted only when `MODULE_SQL_GRANTS`
+ * names the module — and the throw escaped `onLoad`: the module was logged `module-load-failed`, the config
+ * writer two lines below was never captured, and every panel answered "this deployment granted NYLA no
+ * config writer". A denied capability is an ANSWER, not a crash.
+ */
 function resolveFrom(container: unknown, token: symbol): unknown {
   const candidate = container as Resolvable | undefined;
   if (candidate === undefined || candidate === null) return undefined;
-  if (typeof candidate.tryResolve === 'function') return candidate.tryResolve(token);
-  if (typeof candidate.resolve === 'function') return candidate.resolve(token);
+  try {
+    if (typeof candidate.tryResolve === 'function') return candidate.tryResolve(token);
+    if (typeof candidate.resolve === 'function') return candidate.resolve(token);
+  } catch {
+    return undefined;
+  }
   return undefined;
 }
 
@@ -61,9 +77,25 @@ export function hasConfigSurface(): boolean {
   return runtime.config !== undefined;
 }
 
-/** The repository, or `undefined` when the deployment granted this module no SQL. */
+/** The SQL repository, or `undefined` when the deployment granted this module no SQL. */
 export function repository(): HeatRepository | undefined {
   return runtime.db === undefined ? undefined : new HeatRepository(runtime.db);
+}
+
+/**
+ * The store the service reads and writes — SQL when the deployment granted it, the module's own config
+ * namespace when it did not.
+ *
+ * `data.sql` is the deployment's to grant, and it is not granted here. `config.write` is baseline, and
+ * `guild_configs` is a real table, so a module is never without durable storage of its own. The two implement
+ * one interface: nothing above this line knows which one it has.
+ */
+export function heatStore(): HeatStore | undefined {
+  const sql = repository();
+  if (sql !== undefined) return sql;
+  const config = runtime.config;
+  if (config === undefined) return undefined;
+  return new ConfigHeatStore(config);
 }
 
 export function configSurface(): ModuleConfigSurface | undefined {
@@ -105,9 +137,9 @@ export async function settingsFor(
   }
 }
 
-/** The service for one guild's settings. `undefined` when no SQL was granted. */
+/** The service for one guild's settings. `undefined` when the module has no store at all. */
 export function serviceFor(settings: NylaSettings): NylaService | undefined {
-  const repo = repository();
-  if (repo === undefined) return undefined;
-  return new NylaService(repo, policyOf(settings));
+  const store = heatStore();
+  if (store === undefined) return undefined;
+  return new NylaService(store, policyOf(settings));
 }

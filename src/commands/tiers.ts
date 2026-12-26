@@ -1,6 +1,6 @@
 import { defineCommand, type CommandPageData, type CommandDeclaration } from '@quixotic_mnemonics/swastik';
 import { TIERS, tierBlocks, type RenderBlock, type TierMeta } from '../wordguard/blocks.js';
-import { repository } from '../lib/runtime.js';
+import { heatStore } from '../lib/runtime.js';
 import { userIdOf, type CommandInteractionLike } from './interaction.js';
 
 /**
@@ -29,13 +29,13 @@ function tierCommand(tier: TierMeta): CommandDeclaration {
       if (guildId === null) {
         return empty([{ kind: 'text', content: '**NYLA works in a guild only.**' }]);
       }
-      const repo = repository();
+      const repo = heatStore();
       if (repo === undefined) {
         return empty([
           {
             kind: 'text',
             content:
-              '**NYLA has no database access in this deployment.**\n-# `MODULE_SQL_GRANTS` must include `nyla`.',
+              '**NYLA has no store in this deployment.**\n-# Neither `MODULE_SQL_GRANTS` (SQL) nor its own config namespace is available — nothing can be saved or moderated.',
           },
         ]);
       }

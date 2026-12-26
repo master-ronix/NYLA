@@ -12,7 +12,7 @@
 import { textInputModal } from '@quixotic_mnemonics/swastik';
 import { readDeletePayload, tierBlocks, tierByCode, tierOf, wordguardBlocks } from '../wordguard/blocks.js';
 import { parseInteger, parseRoleId, parseWebhookUrl, parseWord } from '../wordguard/inputs.js';
-import { configSurface, repository, settingsFor } from '../lib/runtime.js';
+import { configSurface, heatStore, settingsFor } from '../lib/runtime.js';
 import type { NylaSettings } from '../config.js';
 
 export interface NylaInvocation {
@@ -67,9 +67,9 @@ async function tierPanel(
 ): Promise<unknown> {
   const tier = tierOf(tierId);
   if (tier === undefined) return notice('That control names no word list.');
-  const repo = repository();
+  const repo = heatStore();
   if (repo === undefined) {
-    return notice('NYLA has no database access in this deployment — MODULE_SQL_GRANTS must include `nyla`.');
+    return notice('NYLA has no store in this deployment — neither the SQL grant (`MODULE_SQL_GRANTS`) nor its own config namespace is available.');
   }
   const lists = await repo.words(guildId);
   return blocks(tierBlocks(tier, lists[tier.id], page, { invokerId }));
@@ -261,9 +261,9 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
             : 'A word is 1 to 60 characters.',
         );
       }
-      const repo = repository();
+      const repo = heatStore();
       if (repo === undefined) {
-        return notice('NYLA has no database access in this deployment — MODULE_SQL_GRANTS must include `nyla`.');
+        return notice('NYLA has no store in this deployment — neither the SQL grant (`MODULE_SQL_GRANTS`) nor its own config namespace is available.');
       }
       if (await repo.hasWord(guildId, tier.id, word)) {
         return notice(`\`${word}\` is already in ${tier.label.toLowerCase()}.`);
@@ -306,9 +306,9 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       const tier = tierByCode(head.charAt(0));
       const page = Number(head.slice(1));
       if (tier === undefined || !Number.isFinite(page)) return notice('That control names no word list.');
-      const repo = repository();
+      const repo = heatStore();
       if (repo === undefined) {
-        return notice('NYLA has no database access in this deployment — MODULE_SQL_GRANTS must include `nyla`.');
+        return notice('NYLA has no store in this deployment — neither the SQL grant (`MODULE_SQL_GRANTS`) nor its own config namespace is available.');
       }
       const lists = await repo.words(guildId);
       const word = readDeletePayload(payload, lists[tier.id]);

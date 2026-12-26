@@ -7,7 +7,7 @@
  */
 import { definePage, type ModulePageContext } from '@quixotic_mnemonics/swastik';
 import { DEFAULT_SETTINGS } from '../config.js';
-import { repository, settingsFor } from '../lib/runtime.js';
+import { heatStore, settingsFor } from '../lib/runtime.js';
 import { TIERS, tierBlocks, wordguardBlocks, type RenderBlock, type TierMeta } from '../wordguard/blocks.js';
 
 const fallback = DEFAULT_SETTINGS as unknown as Record<string, unknown>;
@@ -24,7 +24,7 @@ const body = (blocks: readonly RenderBlock[], density = 'D'): PageBody => ({
 
 const NO_DATABASE: RenderBlock = {
   kind: 'text',
-  content: '**NYLA has no database access in this deployment.**\n-# `MODULE_SQL_GRANTS` must include `nyla`.',
+  content: '**NYLA has no store in this deployment.**\n-# Neither `MODULE_SQL_GRANTS` (SQL) nor its own config namespace is available — nothing can be saved or moderated.',
 };
 
 async function withGuild(
@@ -59,7 +59,7 @@ function tierPage(tier: TierMeta) {
     id: tier.id,
     render: async (context) =>
       await withGuild(context, async (guildId) => {
-        const repo = repository();
+        const repo = heatStore();
         if (repo === undefined) return body([NO_DATABASE]);
         const lists = await repo.words(guildId);
         return body(tierBlocks(tier, lists[tier.id], 0, { invokerId: context.invokerId }));

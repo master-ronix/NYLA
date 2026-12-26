@@ -65,8 +65,10 @@ export const manifest = manifestJson as unknown as ModuleManifest;
 export const onLoad = async (container: unknown): Promise<void> => {
   captureRuntime(container);
   if (!hasDatabase()) {
+    // No SQL grant: the ledger lives in this module's own config namespace instead, which is baseline for
+    // every tier. The module moderates either way; SQL is the better shape at scale, not a prerequisite.
     console.log(
-      'nyla-no-database: this deployment granted NYLA no SQL — MODULE_SQL_GRANTS must include "nyla"; the panels will open and no event will be moderated',
+      'nyla-ledger: no SQL grant (MODULE_SQL_GRANTS does not name nyla) — the heat ledger and the word lists live in this module\'s config namespace; grant it to move them to their own tables',
     );
     return;
   }

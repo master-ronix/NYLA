@@ -61,11 +61,34 @@ function toStanding(row: HeatRow): Standing {
 }
 
 export class NylaService {
+  /**
+   * One read-modify-write at a time per member.
+   *
+   * `record` reads a row, adds heat and writes it back. Two messages from the same member handled
+   * concurrently would both read the old value and the second write would silently drop the first's heat —
+   * a member could swear twice and be charged once. The SQL repository's upsert has the same window; the
+   * chain closes it for both stores, in the one process that runs the module.
+   */
+  private readonly queues = new Map<string, Promise<unknown>>();
+
   constructor(
     private readonly store: HeatStore,
     private readonly policy: HeatPolicy,
     private readonly now: () => number = () => Date.now(),
   ) {}
+
+  private serialise<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const previous = this.queues.get(key) ?? Promise.resolve();
+    const next = previous.then(work, work);
+    this.queues.set(
+      key,
+      next.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return next;
+  }
 
   /** Heat after the time since the row was last written. */
   private decayed(row: HeatRow): number {
@@ -80,6 +103,10 @@ export class NylaService {
    * the cheaper place to do the arithmetic, and it cannot fall behind.
    */
   async standing(guildId: string, userId: string): Promise<Standing> {
+    return await this.serialise(`heat:${guildId}:${userId}`, () => this.standingNow(guildId, userId));
+  }
+
+  private async standingNow(guildId: string, userId: string): Promise<Standing> {
     const row = await this.store.find(guildId, userId);
     if (row === null) return emptyStanding();
     const heat = this.decayed(row);
@@ -97,6 +124,10 @@ export class NylaService {
    * send rather than on an hour boundary.
    */
   async settle(guildId: string, userId: string): Promise<Settled> {
+    return await this.serialise(`heat:${guildId}:${userId}`, () => this.settleNow(guildId, userId));
+  }
+
+  private async settleNow(guildId: string, userId: string): Promise<Settled> {
     const row = await this.store.find(guildId, userId);
     if (row === null) {
       return { standing: emptyStanding(), decision: 'hold' };
@@ -115,6 +146,16 @@ export class NylaService {
 
   /** Add one violation of each tier, and return the standing and the mute decision that follow. */
   async record(
+    guildId: string,
+    userId: string,
+    tiers: readonly ViolationTier[],
+  ): Promise<Recorded> {
+    return await this.serialise(`heat:${guildId}:${userId}`, () =>
+      this.recordNow(guildId, userId, tiers),
+    );
+  }
+
+  private async recordNow(
     guildId: string,
     userId: string,
     tiers: readonly ViolationTier[],
@@ -145,7 +186,7 @@ export class NylaService {
 
   /** Forget a member: heat, violations and the mute flag, as `/nyla-reset` does. */
   async reset(guildId: string, userId: string): Promise<void> {
-    await this.store.reset(guildId, userId);
+    await this.serialise(`heat:${guildId}:${userId}`, () => this.store.reset(guildId, userId));
   }
 
   /** The guild's lists, for the scanner. */
@@ -161,6 +202,10 @@ export class NylaService {
    * believing a rule is in force that never fires.
    */
   async toggleWord(guildId: string, tier: string, rawWord: string): Promise<WordOutcome> {
+    return await this.serialise(`words:${guildId}`, () => this.toggleWordNow(guildId, tier, rawWord));
+  }
+
+  private async toggleWordNow(guildId: string, tier: string, rawWord: string): Promise<WordOutcome> {
     if (!(tier === 'softword' || tier === 'badword' || tier === 'banword' || tier === 'whitelist' || tier === 'regex')) {
       return 'invalid-tier';
     }
