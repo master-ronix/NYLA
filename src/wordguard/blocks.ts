@@ -85,14 +85,10 @@ export function wordguardBlocks(
   ctx: RenderCtx,
 ): RenderBlock[] {
   const inv = ctx.invokerId;
+  // ONE heading, then rows. The frame already names the module; a heading, a paragraph and five rows was
+  // three ways of saying the same thing, and the paragraph repeated the threshold row beneath it.
   return [
     { kind: 'text', content: '**Wordguard**' },
-    {
-      kind: 'text',
-      content:
-        '-# Heat accrues per violation and decays every hour. A member is quarantined above the threshold ' +
-        'and released only at or below the lower one.',
-    },
     {
       kind: 'section',
       content: `**Quarantine role** · ${roleText(settings.muteRoleId)}`,
@@ -105,19 +101,17 @@ export function wordguardBlocks(
     },
     {
       kind: 'section',
-      content: `**Threshold** · quarantines above **${settings.muteThreshold}**, releases at **${settings.unmuteThreshold}** or below`,
+      content: `**Threshold** · **${settings.muteThreshold}** up · **${settings.unmuteThreshold}** down`,
       accessory: button({ customId: `nyla:limitopen:${inv}:`, style: 2, emojiName: 'nyla_threshold' }),
     },
     {
       kind: 'section',
-      content: `**Cooldown** · **${settings.decayPerHour}** heat an hour`,
+      content: `**Cooldown** · **${settings.decayPerHour}** an hour`,
       accessory: button({ customId: `nyla:coolopen:${inv}:`, style: 2, emojiName: 'nyla_cooldown' }),
     },
     {
       kind: 'section',
-      content: settings.warnMember
-        ? '**Warn the member** · on — a DM, or a channel notice removed after 10 s'
-        : '**Warn the member** · off — nothing is said',
+      content: settings.warnMember ? '**Warn the member** · on' : '**Warn the member** · off',
       accessory: button({
         customId: `nyla:warn:${inv}:`,
         style: settings.warnMember ? 3 : 4,
@@ -146,7 +140,7 @@ export function tierBlocks(
   const blocks: RenderBlock[] = [
     {
       kind: 'section',
-      content: `**${tier.label}** · ${words.length} word${words.length === 1 ? '' : 's'} · ${tier.note}`,
+      content: `**${tier.label}** · ${words.length}`,
       accessory: button({
         customId: `nyla:addopen:${inv}:${tier.id}:${current}`,
         style: 1,
@@ -175,36 +169,40 @@ export function tierBlocks(
     });
   }
 
+  // THE PAGER EXISTS ONLY WHEN THERE IS SOMETHING TO PAGE THROUGH.
+  //
+  // With one page the three controls all carried the same customId — `nyla:page:<inv>:<tier>:0` — and the
+  // renderer's dedupe dropped two of them, so a list of one word showed a single disabled chevron. Three
+  // dead buttons under a one-word list is noise either way.
   if (pages > 1) {
     blocks.push({
       kind: 'text',
       content: `-# Page ${current + 1} of ${pages}`,
     });
+    blocks.push({
+      kind: 'row',
+      buttons: [
+        button({
+          customId: `nyla:page:${inv}:${tier.id}:${Math.max(0, current - 1)}:prev`,
+          style: 2,
+          emojiName: 'nyla_prev',
+          ...(current === 0 ? { disabled: true } : {}),
+        }),
+        button({
+          customId: `nyla:page:${inv}:${tier.id}:0:home`,
+          style: 2,
+          emojiName: 'nyla_home',
+          ...(current === 0 ? { disabled: true } : {}),
+        }),
+        button({
+          customId: `nyla:page:${inv}:${tier.id}:${Math.min(pages - 1, current + 1)}:next`,
+          style: 2,
+          emojiName: 'nyla_next',
+          ...(current >= pages - 1 ? { disabled: true } : {}),
+        }),
+      ],
+    });
   }
-
-  blocks.push({
-    kind: 'row',
-    buttons: [
-      button({
-        customId: `nyla:page:${inv}:${tier.id}:${Math.max(0, current - 1)}`,
-        style: 2,
-        emojiName: 'nyla_prev',
-        ...(current === 0 ? { disabled: true } : {}),
-      }),
-      button({
-        customId: `nyla:page:${inv}:${tier.id}:0`,
-        style: 2,
-        emojiName: 'nyla_home',
-        ...(current === 0 ? { disabled: true } : {}),
-      }),
-      button({
-        customId: `nyla:page:${inv}:${tier.id}:${Math.min(pages - 1, current + 1)}`,
-        style: 2,
-        emojiName: 'nyla_next',
-        ...(current >= pages - 1 ? { disabled: true } : {}),
-      }),
-    ],
-  });
 
   return blocks;
 }

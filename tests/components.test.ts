@@ -85,6 +85,13 @@ const call = (prefix: string, params: string[], fields?: Record<string, string>)
     ...(fields === undefined ? {} : { fields }),
   } as NylaInvocation) as Promise<Record<string, unknown>>;
 
+/** What a control answered: the notice line, or the text of the blocks it returned. */
+const text = (answer: Record<string, unknown>): string => {
+  if (typeof answer['notice'] === 'string') return answer['notice'];
+  const blocks = (answer['blocks'] ?? []) as Array<{ content?: string }>;
+  return blocks.map((b) => b.content ?? '').join('\n');
+};
+
 const words = (tier: string): string[] =>
   (tables['nyla_words'] ?? []).filter((r) => r['tier'] === tier).map((r) => String(r['word']));
 
@@ -107,7 +114,12 @@ describe('a control that opens a modal', () => {
       const modal = (await call(opener.customIdPrefix, params)) as {
         custom_id: string;
         title: string;
-        components: Array<{ type: number; components: Array<{ type: number; custom_id: string; label: string; style: number }> }>;
+        components: Array<{
+          type: number;
+          label?: string;
+          component?: { type: number; custom_id: string };
+          components?: Array<{ type: number; custom_id: string; label: string; style: number }>;
+        }>;
       };
       expect(modal.title.length).toBeGreaterThan(0);
       expect(modal.title.length).toBeLessThanOrEqual(MODAL_LIMITS.titleMax);
@@ -115,9 +127,18 @@ describe('a control that opens a modal', () => {
       expect(modal.custom_id).toContain(INV);
       expect(modal.components.length).toBeGreaterThanOrEqual(MODAL_LIMITS.rowsMin);
       expect(modal.components.length).toBeLessThanOrEqual(MODAL_LIMITS.rowsMax);
+      // The renderer's own modal validator (apps/main/src/rendering/module-message.ts): a row is either an
+      // action row carrying text inputs, or a LABEL (type 18) whose child is a select.
       for (const row of modal.components) {
+        if (row.type === 18) {
+          expect(typeof row.label).toBe('string');
+          expect((row.label as string).length).toBeLessThanOrEqual(MODAL_LIMITS.labelMax);
+          expect([3, 5, 6, 7, 8]).toContain(row.component?.type);
+          expect(row.component?.custom_id.length).toBeLessThanOrEqual(MODAL_LIMITS.customIdMax);
+          continue;
+        }
         expect(row.type).toBe(1);
-        for (const input of row.components) {
+        for (const input of row.components ?? []) {
           expect(input.type).toBe(4);
           expect(input.label.length).toBeLessThanOrEqual(MODAL_LIMITS.labelMax);
           expect(input.style === 1 || input.style === 2).toBe(true);
@@ -131,6 +152,24 @@ describe('a control that opens a modal', () => {
   });
 });
 
+describe('the quarantine role form', () => {
+  test('offers a role dropdown, not a typed id', async () => {
+    const modal = (await call('nyla:roleopen:', [INV])) as {
+      components: Array<{ type: number; component?: { type: number; custom_id: string; max_values?: number } }>;
+    };
+    const row = modal.components[0];
+    expect(row?.type).toBe(18);
+    expect(row?.component?.type).toBe(8);
+    expect(row?.component?.custom_id).toBe('role');
+    expect(row?.component?.max_values).toBe(1);
+  });
+
+  test('the picked role id arrives in fields.role and is saved', async () => {
+    await call('nyla:rolesave:', [INV], { role: '123456789012345678' });
+    expect(config['muteRoleId']).toBe('123456789012345678');
+  });
+});
+
 describe('the settings controls', () => {
   test('a role id is saved, and a mention is accepted', async () => {
     await call('nyla:rolesave:', [INV], { role: '<@&123456789012345678>' });
@@ -139,7 +178,7 @@ describe('the settings controls', () => {
 
   test('a value that is not a role id is refused and nothing is saved', async () => {
     const answer = await call('nyla:rolesave:', [INV], { role: '@everyone' });
-    expect(String(answer['notice'])).toContain('not a role id');
+    expect(text(answer)).toContain('not a role id');
     expect(config['muteRoleId']).toBeNull();
   });
 
@@ -148,14 +187,14 @@ describe('the settings controls', () => {
     await call('nyla:hooksave:', [INV], { url });
     expect(config['logWebhookUrl']).toBe(url);
     const bad = await call('nyla:hooksave:', [INV], { url: 'https://example.com/x' });
-    expect(String(bad['notice'])).toContain('not a channel webhook URL');
+    expect(text(bad)).toContain('not a channel webhook URL');
   });
 
   test('the threshold is saved, and one at or below the release value is refused', async () => {
     await call('nyla:limitsave:', [INV], { threshold: '75' });
     expect(config['muteThreshold']).toBe(75);
     const refused = await call('nyla:limitsave:', [INV], { threshold: '5' });
-    expect(String(refused['notice'])).toContain('must be above the release value');
+    expect(text(refused)).toContain('must be above the release value');
     expect(config['muteThreshold']).toBe(75);
   });
 
@@ -163,7 +202,7 @@ describe('the settings controls', () => {
     await call('nyla:coolsave:', [INV], { decay: '12' });
     expect(config['decayPerHour']).toBe(12);
     const bad = await call('nyla:coolsave:', [INV], { decay: 'soon' });
-    expect(String(bad['notice'])).toContain('whole number');
+    expect(text(bad)).toContain('whole number');
   });
 
   test('the toggle flips the stored flag', async () => {
@@ -176,7 +215,7 @@ describe('the settings controls', () => {
   test('a saved control re-renders the panel from the new state', async () => {
     const answer = await call('nyla:limitsave:', [INV], { threshold: '60' });
     const blocks = answer['blocks'] as Array<{ kind: string; content?: string }>;
-    expect(blocks.some((b) => b.kind === 'section' && b.content?.includes('quarantines above **60**'))).toBe(true);
+    expect(blocks.some((b) => b.kind === 'section' && b.content?.includes('**60** up'))).toBe(true);
   });
 });
 
@@ -190,13 +229,13 @@ describe('the word-list controls', () => {
   test('the same word twice is refused by name', async () => {
     await call('nyla:addsave:', [INV, 'softword', '0'], { word: 'meh' });
     const again = await call('nyla:addsave:', [INV, 'softword', '0'], { word: 'meh' });
-    expect(String(again['notice'])).toContain('already in soft words');
+    expect(text(again)).toContain('already in soft words');
     expect(words('softword')).toEqual(['meh']);
   });
 
   test('a word the modal cannot carry is refused', async () => {
     const answer = await call('nyla:addsave:', [INV, 'badword', '0'], { word: 'x'.repeat(61) });
-    expect(String(answer['notice'])).toContain('1 to 60 characters');
+    expect(text(answer)).toContain('1 to 60 characters');
     expect(words('badword')).toEqual([]);
   });
 
@@ -236,6 +275,6 @@ describe('every control', () => {
       params: [INV],
       invokerId: INV,
     } as NylaInvocation)) as Record<string, unknown>;
-    expect(String(answer['notice'])).toContain('guild only');
+    expect(text(answer)).toContain('guild only');
   });
 });

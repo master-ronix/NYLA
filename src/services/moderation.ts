@@ -61,6 +61,26 @@ function mask(word: string): string {
  * guild set one. A guild that set neither gets no log — which is a choice, not a failure, and the command
  * that shows the configuration says so.
  */
+/**
+ * Post one line to the guild's webhook, with no guild object in hand.
+ *
+ * A control handler is handed a guildId and nothing else, so the channel half of `logLine` is unavailable
+ * there — the webhook is the only log surface a component can reach. That is what makes a configuration
+ * change auditable: the same webhook that receives violations receives who changed what.
+ */
+export async function auditLine(settings: NylaSettings, line: string): Promise<void> {
+  if (settings.logWebhookUrl === null) return;
+  try {
+    await fetch(settings.logWebhookUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ content: line, allowed_mentions: { parse: [] } }),
+    });
+  } catch {
+    // An audit line that cannot be delivered must never take the control down with it.
+  }
+}
+
 export async function logLine(guild: GuildLike | undefined, settings: NylaSettings, line: string): Promise<void> {
   const channel = channelOf(guild, settings.logChannelId);
   if (channel !== undefined) {

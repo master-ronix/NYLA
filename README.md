@@ -46,14 +46,21 @@ each a section — the fact on the left, an icon-only control on the right:
 
 | Row | Shows | Pressing it |
 |---|---|---|
-| **Quarantine role** | the role, or "no role set" | opens a form for the role id or mention |
+| **Quarantine role** | the role, or "no role set" | opens a **role dropdown** |
 | **Log webhook** | set, or not set | opens a form for the channel webhook URL |
-| **Threshold** | quarantines above N, releases at M or below | opens a form for the threshold |
+| **Threshold** | `50` up · `10` down | opens a form for the threshold |
 | **Cooldown** | heat lost each hour | opens a form for the decay rate |
 | **Warn the member** | on or off | toggles it — the icon and colour carry the state |
 
-The form is a **text input**: the renderer's modal schema admits text inputs, and a select inside a modal
-is not something it accepts, so a role is typed (an id or a mention) rather than picked.
+A refusal is a line above the panel, not a notice: the panel stays where it is and the control answers in
+the standard grammar. `{ notice }` renders through the renderer's *notice* grammar — no band, no footer —
+and the adapter delivers it with `editReply`, so it would replace the public panel with a private-grammar
+card that still carried the banner.
+
+The quarantine role is a **select inside the modal**. A select cannot sit in an action row inside a modal,
+so the modal API's only placement for one is a LABEL row (type 18) whose child is `component`; the
+renderer's modal validator accepts that shape and the modal-submit reader falls back to the select's own
+`values`, so the picked role id arrives in `fields.role` like a text input would.
 
 `/badword`, `/banword` and `/softword` are the three word lists. Each is one panel: the title carries the
 count and the add control, every word is **bold** with a red delete control beside it, and the pager —
@@ -65,8 +72,10 @@ adapter refuses a control whose id names someone else. The eleven icons live in 
 declared in the manifest's `ui.icons`, so the core registers them as this module's own emoji — no Unicode
 glyph stands in for one.
 
-`/pardon` clears a member's heat and lifts their quarantine role. It answers privately: a pardon is a
-moderation decision, and announcing one in the channel is a disclosure, not a confirmation.
+`/pardon` clears a member's heat and lifts their quarantine role. It answers with the module's own
+Components V2 message, not a rendered page: the renderer keeps the module banner on a private card and
+drops only the band and the footer, so an ephemeral page comes back wearing the notice grammar *plus* a
+banner. `CommandPageData.message` is the sanctioned route for a private surface the module builds itself.
 
 ## What it does
 
@@ -160,6 +169,18 @@ structurally; nothing in this repository can prove the API accepts what they bui
   one toggle), `/badword`, `/banword`, `/softword` (paginated lists with an add control and a red delete
   control beside every word), `/pardon` (the renamed reset). Thirteen component handlers, eleven emoji drawn
   for the module. **Breaking:** the four `nyla-*` commands are gone.
+- **3.2.0** — the panels, after the first live run.
+  - The pager's three controls shared one customId on a single-page list (`nyla:page:<inv>:<tier>:0`), so
+    the renderer's duplicate-id guard dropped two of them: one disabled chevron. The ids are distinct now,
+    and a list that fits on one page carries no pager at all.
+  - A refused control answered with `{ notice }`, which replaced the public panel with the private
+    grammar — banner and all. It answers with the panel and one line above it.
+  - `/pardon` answers with the module's own private message: no banner, no band, no footer.
+  - The quarantine role is a **role dropdown** (a LABEL row holding a role select), not a typed id.
+  - Tighter panels: one heading, no paragraph, `50 up · 10 down`, `Bad words · 1`.
+  - Every control change posts an audit line to the configured webhook.
+  - `nyla-message-seen` once per process (and `nyla-empty-content` when that first message is blank) —
+    the two facts that separate "the gateway never delivered it" from "it arrived with no content".
 - **3.1.0** — a denied capability is an answer, not a crash. `tryResolve` on the guarded container THROWS
   `ModuleCapabilityDeniedError` when a token is not granted; `onLoad` asked for `core.Db` first, the throw
   escaped, the module logged `module-load-failed` and the config writer two lines below was never captured —

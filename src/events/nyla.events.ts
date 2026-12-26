@@ -18,7 +18,27 @@ export interface ModuleEventHandler {
   readonly handle: (...args: unknown[]) => Promise<void>;
 }
 
+let announcedFirstMessage = false;
 let warnedNoStore = false;
+
+/**
+ * Say, once, that a message arrived — and whether it carried any text.
+ *
+ * The module has no other way to tell "the gateway never delivered it" from "it arrived blank". A message
+ * whose content is empty is the signature of an application without the MESSAGE CONTENT intent: Discord
+ * still delivers `messageCreate`, with `content` blank, and every scan of it finds nothing. One line, once,
+ * settles which of the two is happening.
+ */
+function announceFirstMessage(guildId: string, contentLength: number): void {
+  if (announcedFirstMessage) return;
+  announcedFirstMessage = true;
+  console.log(`nyla-message-seen guild=${guildId} contentLength=${contentLength}`);
+  if (contentLength === 0) {
+    console.log(
+      'nyla-empty-content: messageCreate arrived with no content — enable the MESSAGE CONTENT intent for this application in the Discord Developer Portal, or every message reads as blank and nothing is moderated',
+    );
+  }
+}
 
 function warnNoStore(): void {
   if (warnedNoStore) return;
@@ -53,6 +73,7 @@ export const nylaEvents: readonly ModuleEventHandler[] = [
       const message = args[0] as MessageLike | undefined;
       const guildId = guildIdOf(message?.guild);
       if (message === undefined || guildId === undefined) return;
+      announceFirstMessage(guildId, (message.content ?? '').length);
       try {
         const env = await environmentFor(guildId);
         if (env === undefined) return;

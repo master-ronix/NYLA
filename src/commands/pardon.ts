@@ -1,7 +1,7 @@
 import { defineCommand, type CommandPageData } from '@quixotic_mnemonics/swastik';
 import { heatStore, serviceFor, settingsFor } from '../lib/runtime.js';
-import type { RenderBlock } from '../wordguard/blocks.js';
-import { guildIdOf, memberIdOf, type CommandInteractionLike } from './interaction.js';
+import { notice } from '../lib/discord.js';
+import { guildIdOf, type CommandInteractionLike } from './interaction.js';
 
 interface RoleHolder {
   readonly id: string;
@@ -15,9 +15,19 @@ interface PardonInteraction extends CommandInteractionLike {
   };
 }
 
-const say = (blocks: readonly RenderBlock[]): CommandPageData => ({
+/**
+ * The answer is the module's OWN Components V2 message, not a rendered page.
+ *
+ * The renderer's frame keeps the module banner on a private card and drops only the band and the footer —
+ * so an ephemeral page comes back wearing the notice grammar plus a banner, which is not the notice
+ * grammar. `CommandPageData.message` is the sanctioned route for a module that builds its own private
+ * surface: the renderer inspects it (Components V2 flag, allowed component types, no embed) and sends it
+ * as it is.
+ */
+const say = (lines: readonly string[]): CommandPageData => ({
   page: 'pardon',
-  data: { blocks },
+  data: {},
+  message: notice(lines, undefined, { ephemeral: true }),
 });
 
 /**
@@ -44,26 +54,21 @@ export const pardonCommand = defineCommand({
   execute: async (rawInteraction, context): Promise<CommandPageData> => {
     const interaction = rawInteraction as unknown as PardonInteraction;
     const guildId = guildIdOf(interaction) ?? context.identity.guildId ?? null;
-    if (guildId === null) return say([{ kind: 'text', content: '**NYLA works in a guild only.**' }]);
+    if (guildId === null) return say(['**NYLA works in a guild only.**']);
     if (heatStore() === undefined) {
       return say([
-        {
-          kind: 'text',
-          content:
-            '**NYLA has no store in this deployment.**\n-# Neither `MODULE_SQL_GRANTS` (SQL) nor its own config namespace is available — nothing can be saved or moderated.',
-        },
+        '**NYLA has no store in this deployment.**',
+        '-# Neither `MODULE_SQL_GRANTS` (SQL) nor its own config namespace is available.',
       ]);
     }
 
     const target = (interaction.options.getMember?.('member') ?? null) as RoleHolder | null;
     const targetId = target?.id ?? interaction.options.getUser?.('member')?.id ?? null;
-    if (targetId === null) return say([{ kind: 'text', content: '**No member was given.**' }]);
+    if (targetId === null) return say(['**No member was given.**']);
 
     const settings = await settingsFor(guildId, context.config);
     const service = serviceFor(settings);
-    if (service === undefined) {
-      return say([{ kind: 'text', content: '**NYLA could not reach its tables.**' }]);
-    }
+    if (service === undefined) return say(['**NYLA could not reach its store.**']);
 
     const before = await service.standing(guildId, targetId);
     await service.reset(guildId, targetId);
@@ -78,22 +83,14 @@ export const pardonCommand = defineCommand({
       }
     }
 
-    const blocks: RenderBlock[] = [
-      { kind: 'text', content: `**Pardon** · <@${targetId}>` },
-      {
-        kind: 'text',
-        content: `-# Heat ${before.heat} → 0 · violations ${before.violations} → 0`,
-      },
-      {
-        kind: 'text',
-        content:
-          settings.muteRoleId === null
-            ? '-# No quarantine role is set, so no role was lifted.'
-            : roleLifted
-              ? `-# Quarantine role <@&${settings.muteRoleId}> removed.`
-              : `-# Quarantine role <@&${settings.muteRoleId}> was not removed — check NYLA’s role position, or that the member holds it.`,
-      },
-    ];
-    return say(blocks);
+    return say([
+      `**Pardon** · <@${targetId}>`,
+      `-# Heat ${before.heat} → 0 · violations ${before.violations} → 0`,
+      settings.muteRoleId === null
+        ? '-# No quarantine role is set, so no role was lifted.'
+        : roleLifted
+          ? `-# Quarantine role <@&${settings.muteRoleId}> removed.`
+          : `-# Quarantine role <@&${settings.muteRoleId}> was not removed — check NYLA’s role position, or that the member holds it.`,
+    ]);
   },
 });

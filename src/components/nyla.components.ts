@@ -8,11 +8,19 @@
  *
  * The prefixes are flat and none is a prefix of another, because the registry resolves by `startsWith` and
  * the first match wins.
+ *
+ * A REFUSAL ON A PUBLIC PANEL IS A BLOCK, NOT A NOTICE.
+ *
+ * `{ notice }` renders through the renderer's NOTICE grammar — no identity band, no footer, compact text —
+ * and the adapter delivers it with `editReply`, so it REPLACES the public panel with a private-grammar card
+ * that still carries the module banner. A panel that an admin is working in must not turn into that when a
+ * typo is refused: the answer is the panel, unchanged, with one line saying what was wrong.
  */
-import { textInputModal } from '@quixotic_mnemonics/swastik';
-import { readDeletePayload, tierBlocks, tierByCode, tierOf, wordguardBlocks } from '../wordguard/blocks.js';
+import { textInputModal, type ModalPayload } from '@quixotic_mnemonics/swastik';
+import { readDeletePayload, tierBlocks, tierByCode, tierOf, wordguardBlocks, type RenderBlock } from '../wordguard/blocks.js';
 import { parseInteger, parseRoleId, parseWebhookUrl, parseWord } from '../wordguard/inputs.js';
 import { configSurface, heatStore, settingsFor } from '../lib/runtime.js';
+import { auditLine } from '../services/moderation.js';
 import type { NylaSettings } from '../config.js';
 
 export interface NylaInvocation {
@@ -39,7 +47,10 @@ const notice = (line: string) => ({ notice: line });
 
 const invokerOf = (inv: NylaInvocation): string => inv.invokerId ?? inv.params[0] ?? '';
 
-/** The guild's settings, read fresh — a control always renders what is stored now, never what it read before. */
+const NO_STORE =
+  'NYLA has no store in this deployment — neither the SQL grant (`MODULE_SQL_GRANTS`) nor its own config namespace is available.';
+
+/** The guild's settings, read fresh — a control always renders what is stored now. */
 async function settingsOf(guildId: string): Promise<NylaSettings> {
   return settingsFor(guildId);
 }
@@ -55,24 +66,70 @@ async function writePatch(guildId: string, patch: Record<string, unknown>): Prom
   }
 }
 
-async function wordguard(guildId: string, invokerId: string): Promise<unknown> {
-  return blocks(wordguardBlocks(await settingsOf(guildId), { invokerId }));
+/** The wordguard panel, with one line of answer above it when a control was refused. */
+async function wordguard(guildId: string, invokerId: string, error?: string): Promise<unknown> {
+  const panel = wordguardBlocks(await settingsOf(guildId), { invokerId });
+  const lead: RenderBlock[] = error === undefined ? [] : [{ kind: 'text', content: `**${error}**` }];
+  return blocks([...lead, ...panel]);
 }
 
+/** One page of a word list, with the same leading answer when a control was refused. */
 async function tierPanel(
   guildId: string,
   tierId: string,
   page: number,
   invokerId: string,
+  error?: string,
 ): Promise<unknown> {
   const tier = tierOf(tierId);
   if (tier === undefined) return notice('That control names no word list.');
-  const repo = heatStore();
-  if (repo === undefined) {
-    return notice('NYLA has no store in this deployment — neither the SQL grant (`MODULE_SQL_GRANTS`) nor its own config namespace is available.');
-  }
-  const lists = await repo.words(guildId);
-  return blocks(tierBlocks(tier, lists[tier.id], page, { invokerId }));
+  const store = heatStore();
+  if (store === undefined) return blocks([{ kind: 'text', content: `**${NO_STORE}**` }]);
+  const lists = await store.words(guildId);
+  const panel = tierBlocks(tier, lists[tier.id], page, { invokerId });
+  const lead: RenderBlock[] = error === undefined ? [] : [{ kind: 'text', content: `**${error}**` }];
+  return blocks([...lead, ...panel]);
+}
+
+/** What the guild's log surface is told about a change a control just made. */
+async function audit(guildId: string, line: string): Promise<void> {
+  const settings = await settingsOf(guildId);
+  await auditLine(settings, line);
+}
+
+/**
+ * The quarantine-role form: a ROLE DROPDOWN, not a typed id.
+ *
+ * A select cannot go in an action row inside a modal — Discord answers 50035 and refuses the whole form —
+ * so the modal API's only placement for one is a LABEL (type 18) whose child is `component`, singular. The
+ * renderer's modal validator accepts exactly that shape (UR-20261216-293), and the modal-submit reader
+ * falls back to the select's own `values` when `getTextInputValue` throws, so the picked role id arrives in
+ * `fields.role` like any text input would.
+ */
+function roleSelectModal(customId: string): ModalPayload {
+  return {
+    custom_id: customId,
+    title: 'Quarantine role',
+    components: [
+      // The pinned SDK (@quixotic_mnemonics/swastik@0.1.0) predates the LABEL row — its `ModalComponent`
+      // union carries only the action-row shape, added-to on 2026-12-16 (UR-20261216-293). The runtime
+      // accepts the label; the type is widened here, in one place, rather than the control being downgraded
+      // to a typed role id.
+      {
+        type: 18,
+        label: 'Quarantine role',
+        description: 'The role NYLA gives a member whose heat crosses the threshold',
+        component: {
+          type: 8,
+          custom_id: 'role',
+          placeholder: 'Pick a role',
+          required: true,
+          min_values: 1,
+          max_values: 1,
+        },
+      } as unknown as ModalPayload['components'][number],
+    ],
+  };
 }
 
 export const nylaComponents: readonly NylaComponentHandler[] = [
@@ -88,12 +145,15 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       if (guildId === '') return notice('NYLA works in a guild only.');
       const roleId = parseRoleId(inv.fields?.['role']);
       if (roleId === null) {
-        return notice(
-          'That is not a role id. Paste the role’s id, or its mention — right-click the role and Copy ID.',
+        return await wordguard(
+          guildId,
+          invoker,
+          'That is not a role id — paste the role’s id or its mention (right-click the role → Copy ID).',
         );
       }
       const failure = await writePatch(guildId, { muteRoleId: roleId });
-      if (failure !== null) return notice(failure);
+      if (failure !== null) return await wordguard(guildId, invoker, failure);
+      await audit(guildId, `nyla-audit guild=${guildId} actor=${invoker} action=role set=${roleId}`);
       return await wordguard(guildId, invoker);
     },
   },
@@ -102,15 +162,7 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
     ack: 'none',
     permissions: ADMIN,
     deniedReason: DENIED,
-    build: async (inv) =>
-      textInputModal(`nyla:rolesave:${invokerOf(inv)}:`, 'Quarantine role', {
-        customId: 'role',
-        label: 'Role id or mention',
-        placeholder: '123456789012345678 or <@&123456789012345678>',
-        style: 'short',
-        required: true,
-        maxLength: 40,
-      }),
+    build: async (inv) => roleSelectModal(`nyla:rolesave:${invokerOf(inv)}:`),
   },
 
   // ── log webhook ───────────────────────────────────────────────────────────
@@ -125,12 +177,15 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       if (guildId === '') return notice('NYLA works in a guild only.');
       const url = parseWebhookUrl(inv.fields?.['url']);
       if (url === null) {
-        return notice(
-          'That is not a channel webhook URL. It looks like `https://discord.com/api/webhooks/<id>/<token>` — Channel settings → Integrations → Webhooks → Copy Webhook URL.',
+        return await wordguard(
+          guildId,
+          invoker,
+          'That is not a channel webhook URL — Channel settings → Integrations → Webhooks → Copy Webhook URL.',
         );
       }
       const failure = await writePatch(guildId, { logWebhookUrl: url });
-      if (failure !== null) return notice(failure);
+      if (failure !== null) return await wordguard(guildId, invoker, failure);
+      await audit(guildId, `nyla-audit guild=${guildId} actor=${invoker} action=webhook set`);
       return await wordguard(guildId, invoker);
     },
   },
@@ -161,15 +216,18 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       const invoker = invokerOf(inv);
       if (guildId === '') return notice('NYLA works in a guild only.');
       const value = parseInteger(inv.fields?.['threshold'], 1, 1000);
-      if (value === null) return notice('The threshold is a whole number from 1 to 1000.');
+      if (value === null) return await wordguard(guildId, invoker, 'The threshold is a whole number, 1 to 1000.');
       const current = await settingsOf(guildId);
       if (value <= current.unmuteThreshold) {
-        return notice(
-          `The threshold must be above the release value (${current.unmuteThreshold}), or a member is quarantined and released by the same comparison.`,
+        return await wordguard(
+          guildId,
+          invoker,
+          `The threshold must be above the release value (${current.unmuteThreshold}).`,
         );
       }
       const failure = await writePatch(guildId, { muteThreshold: value });
-      if (failure !== null) return notice(failure);
+      if (failure !== null) return await wordguard(guildId, invoker, failure);
+      await audit(guildId, `nyla-audit guild=${guildId} actor=${invoker} action=threshold set=${value}`);
       return await wordguard(guildId, invoker);
     },
   },
@@ -200,9 +258,12 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       const invoker = invokerOf(inv);
       if (guildId === '') return notice('NYLA works in a guild only.');
       const value = parseInteger(inv.fields?.['decay'], 0, 1000);
-      if (value === null) return notice('The cooldown is a whole number of heat per hour, 0 to 1000.');
+      if (value === null) {
+        return await wordguard(guildId, invoker, 'The cooldown is a whole number of heat per hour, 0 to 1000.');
+      }
       const failure = await writePatch(guildId, { decayPerHour: value });
-      if (failure !== null) return notice(failure);
+      if (failure !== null) return await wordguard(guildId, invoker, failure);
+      await audit(guildId, `nyla-audit guild=${guildId} actor=${invoker} action=cooldown set=${value}`);
       return await wordguard(guildId, invoker);
     },
   },
@@ -234,7 +295,8 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       if (guildId === '') return notice('NYLA works in a guild only.');
       const current = await settingsOf(guildId);
       const failure = await writePatch(guildId, { warnMember: !current.warnMember });
-      if (failure !== null) return notice(failure);
+      if (failure !== null) return await wordguard(guildId, invoker, failure);
+      await audit(guildId, `nyla-audit guild=${guildId} actor=${invoker} action=warn set=${String(!current.warnMember)}`);
       return await wordguard(guildId, invoker);
     },
   },
@@ -255,20 +317,23 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       if (tier === undefined) return notice('That control names no word list.');
       const word = parseWord(inv.fields?.['word'], tier.id);
       if (word === null) {
-        return notice(
+        return await tierPanel(
+          guildId,
+          tier.id,
+          Number.isFinite(page) ? page : 0,
+          invoker,
           tier.id === 'banword'
             ? 'A ban word is one word, 1 to 60 characters, with no spaces.'
             : 'A word is 1 to 60 characters.',
         );
       }
-      const repo = heatStore();
-      if (repo === undefined) {
-        return notice('NYLA has no store in this deployment — neither the SQL grant (`MODULE_SQL_GRANTS`) nor its own config namespace is available.');
+      const store = heatStore();
+      if (store === undefined) return blocks([{ kind: 'text', content: `**${NO_STORE}**` }]);
+      if (await store.hasWord(guildId, tier.id, word)) {
+        return await tierPanel(guildId, tier.id, 0, invoker, `\`${word}\` is already in ${tier.label.toLowerCase()}.`);
       }
-      if (await repo.hasWord(guildId, tier.id, word)) {
-        return notice(`\`${word}\` is already in ${tier.label.toLowerCase()}.`);
-      }
-      await repo.addWord(guildId, tier.id, word);
+      await store.addWord(guildId, tier.id, word);
+      await audit(guildId, `nyla-audit guild=${guildId} actor=${invoker} action=add tier=${tier.id} word=${word}`);
       return await tierPanel(guildId, tier.id, Number.isFinite(page) ? page : 0, invoker);
     },
   },
@@ -306,14 +371,13 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       const tier = tierByCode(head.charAt(0));
       const page = Number(head.slice(1));
       if (tier === undefined || !Number.isFinite(page)) return notice('That control names no word list.');
-      const repo = heatStore();
-      if (repo === undefined) {
-        return notice('NYLA has no store in this deployment — neither the SQL grant (`MODULE_SQL_GRANTS`) nor its own config namespace is available.');
-      }
-      const lists = await repo.words(guildId);
+      const store = heatStore();
+      if (store === undefined) return blocks([{ kind: 'text', content: `**${NO_STORE}**` }]);
+      const lists = await store.words(guildId);
       const word = readDeletePayload(payload, lists[tier.id]);
-      if (word === null) return notice('That word is no longer on the list — reopen the panel.');
-      await repo.removeWord(guildId, tier.id, word);
+      if (word === null) return await tierPanel(guildId, tier.id, page, invoker, 'That word is already gone.');
+      await store.removeWord(guildId, tier.id, word);
+      await audit(guildId, `nyla-audit guild=${guildId} actor=${invoker} action=remove tier=${tier.id} word=${word}`);
       return await tierPanel(guildId, tier.id, page, invoker);
     },
   },

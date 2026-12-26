@@ -60,6 +60,15 @@ function toStanding(row: HeatRow): Standing {
   };
 }
 
+/**
+ * One read-modify-write at a time per member, across EVERY service instance.
+ *
+ * `serviceFor()` builds a new service per call, so a per-instance queue serialised nothing: two messages
+ * from one member were handled by two instances and both read the old row. The map lives at module scope
+ * because the process that runs the module is the unit the queue is protecting.
+ */
+const queues = new Map<string, Promise<unknown>>();
+
 export class NylaService {
   /**
    * One read-modify-write at a time per member.
@@ -69,8 +78,6 @@ export class NylaService {
    * a member could swear twice and be charged once. The SQL repository's upsert has the same window; the
    * chain closes it for both stores, in the one process that runs the module.
    */
-  private readonly queues = new Map<string, Promise<unknown>>();
-
   constructor(
     private readonly store: HeatStore,
     private readonly policy: HeatPolicy,
@@ -78,9 +85,9 @@ export class NylaService {
   ) {}
 
   private serialise<T>(key: string, work: () => Promise<T>): Promise<T> {
-    const previous = this.queues.get(key) ?? Promise.resolve();
+    const previous = queues.get(key) ?? Promise.resolve();
     const next = previous.then(work, work);
-    this.queues.set(
+    queues.set(
       key,
       next.then(
         () => undefined,

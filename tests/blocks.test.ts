@@ -87,8 +87,7 @@ describe('a word-list panel', () => {
     const blocks = tierBlocks(tier, words, 0, { invokerId: INV });
     expect(blocks[0]?.kind).toBe('section');
     const title = blocks[0] as Extract<RenderBlock, { kind: 'section' }>;
-    expect(title.content).toContain('Bad words');
-    expect(title.content).toContain('20 words');
+    expect(title.content).toBe('**Bad words** · 20');
     expect(title.accessory.customId).toBe(`nyla:addopen:${INV}:badword:0`);
     expect(title.accessory.emojiName).toBe('nyla_add');
   });
@@ -112,12 +111,27 @@ describe('a word-list panel', () => {
     expect(row.buttons.map((b) => b.emojiName)).toEqual(['nyla_prev', 'nyla_home', 'nyla_next']);
     expect(row.buttons[0]?.disabled).toBe(true);
     expect(row.buttons[1]?.disabled).toBe(true);
-    expect(row.buttons[2]?.customId).toBe(`nyla:page:${INV}:badword:1`);
+    expect(row.buttons[2]?.customId).toBe(`nyla:page:${INV}:badword:1:next`);
 
     const last = tierBlocks(tier, words, 2, { invokerId: INV });
     const lastRow = last.find((b) => b.kind === 'row') as Extract<RenderBlock, { kind: 'row' }>;
     expect(lastRow.buttons[0]?.disabled).toBeUndefined();
     expect(lastRow.buttons[2]?.disabled).toBe(true);
+  });
+
+  test('the three pager controls never share a customId — the renderer drops duplicates', () => {
+    // With one page prev, home and next all resolved to `nyla:page:<inv>:<tier>:0`, and dedupeCustomIds
+    // removed two of them: a one-word list rendered a single disabled chevron.
+    const blocks = tierBlocks(tier, words, 0, { invokerId: INV });
+    const row = blocks.find((b) => b.kind === 'row') as Extract<RenderBlock, { kind: 'row' }>;
+    const ids = row.buttons.map((b) => b.customId);
+    expect(new Set(ids).size).toBe(3);
+  });
+
+  test('a list that fits on one page carries no pager at all', () => {
+    const single = tierBlocks(tier, ['gamble'], 0, { invokerId: INV });
+    expect(single.some((b) => b.kind === 'row')).toBe(false);
+    expect(single.some((b) => b.kind === 'text' && b.content.includes('Page'))).toBe(false);
   });
 
   test('a page past the end is clamped, and an empty list says so', () => {
