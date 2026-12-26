@@ -9,7 +9,9 @@ decays hourly, and a sustained pattern crosses a mute threshold.
 | Package | `@quixotic_mnemonics/module-nyla` |
 | Intents | `MessageContent`, `GuildMembers`, `GuildVoiceStates` |
 | Events | `messageCreate`, `guildMemberUpdate`, `voiceStateUpdate` |
-| Commands | `/nyla-status`, `/nyla-reset`, `/nyla-wordlist`, `/nyla-config` |
+| Commands | `/wordguard`, `/badword`, `/banword`, `/softword`, `/pardon` |
+| Controls | 13 customId prefixes, every one gated on Administrator |
+| Icons | 11 emoji, `ui.icons`, drawn for this module |
 | Tables | `nyla_heat`, `nyla_words` — the module's own, and nothing else queries them |
 | Capability | `data.sql`, granted by the **deployment** (`MODULE_SQL_GRANTS=nyla`), never by the manifest |
 
@@ -24,6 +26,35 @@ hold    everywhere in between
 Without that 40-point gap a member hovering at the line is muted and unmuted repeatedly — each flap being
 two API calls and two DMs. The band makes mute a **state with memory** rather than a comparison. This is
 the one design decision the original bot got exactly right, and it is preserved unchanged.
+
+## The panels
+
+`/wordguard` is NYLA's configuration interface, rendered at the framework's full density (`D`). Five rows,
+each a section — the fact on the left, an icon-only control on the right:
+
+| Row | Shows | Pressing it |
+|---|---|---|
+| **Quarantine role** | the role, or "no role set" | opens a form for the role id or mention |
+| **Log webhook** | set, or not set | opens a form for the channel webhook URL |
+| **Threshold** | quarantines above N, releases at M or below | opens a form for the threshold |
+| **Cooldown** | heat lost each hour | opens a form for the decay rate |
+| **Warn the member** | on or off | toggles it — the icon and colour carry the state |
+
+The form is a **text input**: the renderer's modal schema admits text inputs, and a select inside a modal
+is not something it accepts, so a role is typed (an id or a mention) rather than picked.
+
+`/badword`, `/banword` and `/softword` are the three word lists. Each is one panel: the title carries the
+count and the add control, every word is **bold** with a red delete control beside it, and the pager —
+previous, home, next — sits at the foot of the list. Eight words to a page, which keeps the message inside
+Discord's component budget.
+
+Every control is icon-only and carries the invoker's id as its first customId segment: the component
+adapter refuses a control whose id names someone else. The eleven icons live in `assets/emoji/` and are
+declared in the manifest's `ui.icons`, so the core registers them as this module's own emoji — no Unicode
+glyph stands in for one.
+
+`/pardon` clears a member's heat and lifts their quarantine role. It answers privately: a pardon is a
+moderation decision, and announcing one in the channel is a disclosure, not a confirmation.
 
 ## What it does
 
@@ -58,11 +89,11 @@ out of any of them.
 
 ## Configuration
 
-`/nyla-config` with no option shows the guild's settings; with an option it writes that one key.
+`/wordguard` shows the guild's settings and every control writes the one key it governs.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `muteRoleId` | `null` | the role a muted member is given; `null` means nobody is muted |
+| `muteRoleId` | `null` | the quarantine role a member is given; `null` means nobody is quarantined |
 | `logChannelId` | `null` | channel NYLA logs a violation to |
 | `logWebhookUrl` | `null` | webhook NYLA posts a violation to (used when no channel is set) |
 | `muteThreshold` / `unmuteThreshold` | `50` / `10` | the hysteresis band |
@@ -113,6 +144,13 @@ structurally; nothing in this repository can prove the API accepts what they bui
 
 ## Changelog
 
+- **3.0.0** — the command surface redesigned. `/wordguard` (a `D`-density panel with four form controls and
+  one toggle), `/badword`, `/banword`, `/softword` (paginated lists with an add control and a red delete
+  control beside every word), `/pardon` (the renamed reset). Thirteen component handlers, eleven emoji drawn
+  for the module. **Breaking:** the four `nyla-*` commands are gone.
+- **Also in 3.0.0** — `requiresDefer` removed. 2.0.0 declared it, and the host answers with a buffer
+  (`sendBuffer`) before the middleware pipeline runs: the defer was a second acknowledgement and every
+  command failed with `MODULE_ERROR` — "The reply to this interaction has already been sent or deferred".
 - **2.0.0** — the moderation the Python bot did, ported to the framework's shape: event handlers that
   actually exist (`messageCreate`, `guildMemberUpdate`, `voiceStateUpdate`), commands that read and write
   instead of returning a fixed page, the database handle and config writer captured at `onLoad`, tables

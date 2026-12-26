@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { moduleManifestSchema } from '@quixotic_mnemonics/swastik';
-import { commands, events, manifest, pages } from '../src/index.js';
+import { commands, components, events, manifest, pages } from '../src/index.js';
 
 /**
  * The pinned SDK (`@quixotic_mnemonics/swastik@0.1.0` on npm, published 2026-11-26) predates two fields
@@ -38,27 +38,18 @@ describe('the named exports the host reads', () => {
     const declared = manifest.commands.map((c) => c.name).sort();
     const exported = commands.map((c) => c.name).sort();
     expect(exported).toEqual(declared);
+    expect(exported).toEqual(['badword', 'banword', 'pardon', 'softword', 'wordguard']);
     expect(new Set(exported).size).toBe(exported.length);
   });
 
   test('every declared event has a handler, and every handler is declared', () => {
-    const declared = [...manifest.events].sort();
-    const exported = events.map((e) => e.event).sort();
-    expect(exported).toEqual(declared);
+    expect(events.map((e) => e.event).sort()).toEqual([...manifest.events].sort());
   });
 
   test('every page a command opens exists', () => {
     const ids = new Set(pages.map((p) => p.id));
     for (const command of commands) {
       for (const page of command.pages) expect(ids.has(page)).toBe(true);
-    }
-  });
-
-  test('every page the manifest lists is exported', () => {
-    const ids = new Set(pages.map((p) => p.id));
-    for (const command of commands) {
-      for (const page of command.pages) expect(manifest.commands.some((c) => c.name === command.name)).toBe(true);
-      expect(ids.size).toBeGreaterThan(0);
     }
   });
 
@@ -70,18 +61,47 @@ describe('the named exports the host reads', () => {
   });
 });
 
-describe('the command contract with the host', () => {
-  test('every command is deferred, because every command answers with its own message', () => {
-    // The host answers a `CommandPageData.message` with `interaction.editReply(...)` and nothing else —
-    // it does not defer on the module's behalf. A command that returns a message without `requiresDefer`
-    // therefore throws "the reply to this interaction has not been sent or deferred".
-    for (const command of commands) expect(command.requiresDefer).toBe(true);
+describe('the component surface', () => {
+  test('every handler prefix is declared in the manifest, and every declared prefix has a handler', () => {
+    const declared = [...manifest.components].sort();
+    const exported = components.map((c) => c.customIdPrefix).sort();
+    expect(exported).toEqual(declared);
   });
 
-  test('every command is guild-only and private', () => {
+  test('no prefix is a prefix of another, because the registry resolves by startsWith', () => {
+    const prefixes = components.map((c) => c.customIdPrefix);
+    for (const a of prefixes) {
+      for (const b of prefixes) {
+        if (a === b) continue;
+        expect(b.startsWith(a), `${b} starts with ${a}`).toBe(false);
+      }
+    }
+  });
+
+  test('a control that opens a modal does not acknowledge the press', () => {
+    for (const handler of components) {
+      if (handler.customIdPrefix.endsWith('open:')) expect(handler.ack).toBe('none');
+    }
+  });
+
+  test('every control is gated on Administrator', () => {
+    for (const handler of components) expect(handler.permissions?.rbac).toBe('ADMIN');
+  });
+});
+
+describe('the command contract with the host', () => {
+  test('no command declares requiresDefer', () => {
+    // The host answers with a buffer (`sendBuffer`) BEFORE the middleware pipeline runs, so the interaction
+    // is already replied when DeferMiddleware would defer it: `deferReply` then throws
+    // InteractionAlreadyReplied — "The reply to this interaction has already been sent or deferred" — and
+    // every command failed with MODULE_ERROR on 2026-12-26 for exactly this reason.
+    for (const command of commands) expect(command.requiresDefer).toBeUndefined();
+  });
+
+  test('the panels are public so the renderer can frame them at density D; the pardon is private', () => {
     for (const command of commands) {
       expect(command.guildOnly).toBe(true);
-      expect(command.ephemeral).toBe(true);
+      expect(command.ephemeral).toBe(command.name === 'pardon');
     }
   });
 });

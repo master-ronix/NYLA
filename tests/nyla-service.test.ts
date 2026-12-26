@@ -6,7 +6,7 @@ import type { WordLists } from '../src/services/violation-scan.js';
 
 class MemoryStore implements HeatStore {
   readonly rows = new Map<string, HeatRow>();
-  readonly words = new Map<string, string[]>();
+  readonly wordRows = new Map<string, string[]>();
 
   private key(guildId: string, userId: string): string {
     return `${guildId}:${userId}`;
@@ -28,31 +28,31 @@ class MemoryStore implements HeatStore {
 
   async words(guildId: string): Promise<WordLists> {
     return {
-      softword: this.words.get(`${guildId}:softword`) ?? [],
-      badword: this.words.get(`${guildId}:badword`) ?? [],
-      banword: this.words.get(`${guildId}:banword`) ?? [],
-      whitelist: this.words.get(`${guildId}:whitelist`) ?? [],
-      regex: this.words.get(`${guildId}:regex`) ?? [],
+      softword: this.wordRows.get(`${guildId}:softword`) ?? [],
+      badword: this.wordRows.get(`${guildId}:badword`) ?? [],
+      banword: this.wordRows.get(`${guildId}:banword`) ?? [],
+      whitelist: this.wordRows.get(`${guildId}:whitelist`) ?? [],
+      regex: this.wordRows.get(`${guildId}:regex`) ?? [],
     };
   }
 
   async wordsFor(guildId: string, tier: WordTier): Promise<readonly string[]> {
-    return this.words.get(`${guildId}:${tier}`) ?? [];
+    return this.wordRows.get(`${guildId}:${tier}`) ?? [];
   }
 
   async hasWord(guildId: string, tier: WordTier, word: string): Promise<boolean> {
-    return (this.words.get(`${guildId}:${tier}`) ?? []).includes(word);
+    return (this.wordRows.get(`${guildId}:${tier}`) ?? []).includes(word);
   }
 
   async addWord(guildId: string, tier: WordTier, word: string): Promise<void> {
     const key = `${guildId}:${tier}`;
-    this.words.set(key, [...(this.words.get(key) ?? []), word]);
+    this.wordRows.set(key, [...(this.wordRows.get(key) ?? []), word]);
   }
 
   async removeWord(guildId: string, tier: WordTier, word: string): Promise<number> {
     const key = `${guildId}:${tier}`;
-    const next = (this.words.get(key) ?? []).filter((w) => w !== word);
-    this.words.set(key, next);
+    const next = (this.wordRows.get(key) ?? []).filter((w) => w !== word);
+    this.wordRows.set(key, next);
     return 1;
   }
 }

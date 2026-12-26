@@ -102,7 +102,8 @@ async function warn(
   lines: readonly string[],
 ): Promise<void> {
   if (!settings.warnMember) return;
-  const payload = notice(lines, 0x000000);
+  // A warning is a private surface: the private grammar carries no accent colour.
+  const payload = notice(lines);
   // A GuildMember has `send` (a DM); a bare user does too. Try both — the host passes whichever it has.
   const delivered = (await sendDirect(member, payload)) || (await sendDirect(author, payload));
   if (delivered) return;

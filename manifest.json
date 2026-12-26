@@ -1,7 +1,7 @@
 {
   "name": "nyla",
-  "version": "2.0.0",
-  "description": "Graduated moderation: heat accrues per violation, decays hourly, and mutes at a threshold.",
+  "version": "3.0.0",
+  "description": "Graduated moderation: heat accrues per violation, decays hourly, and quarantines at a threshold.",
   "tier": "marketplace",
   "devUsername": "master-ronix",
   "visibility": "public",
@@ -12,7 +12,20 @@
     "displayName": "NYLA",
     "icon": "dumby_nyla",
     "iconAsset": "assets/icon.png",
-    "accent": "#F00070"
+    "accent": "#F00070",
+    "icons": {
+      "nyla_role": "assets/emoji/nyla_role.png",
+      "nyla_webhook": "assets/emoji/nyla_webhook.png",
+      "nyla_threshold": "assets/emoji/nyla_threshold.png",
+      "nyla_cooldown": "assets/emoji/nyla_cooldown.png",
+      "nyla_toggle_on": "assets/emoji/nyla_toggle_on.png",
+      "nyla_toggle_off": "assets/emoji/nyla_toggle_off.png",
+      "nyla_add": "assets/emoji/nyla_add.png",
+      "nyla_delete": "assets/emoji/nyla_delete.png",
+      "nyla_prev": "assets/emoji/nyla_prev.png",
+      "nyla_home": "assets/emoji/nyla_home.png",
+      "nyla_next": "assets/emoji/nyla_next.png"
+    }
   },
   "marketplaceCategory": "security",
   "intents": [
@@ -23,32 +36,34 @@
   "partials": [],
   "commands": [
     {
-      "name": "nyla-status",
-      "description": "Show a member’s heat, violations and mute state",
+      "name": "wordguard",
+      "description": "Configure NYLA — quarantine role, log webhook, threshold, cooldown and warnings",
       "guildOnly": true,
-      "ephemeral": true,
-      "requiresDefer": true
+      "ephemeral": false
     },
     {
-      "name": "nyla-reset",
-      "description": "Reset a member’s heat and lift their mute",
+      "name": "badword",
+      "description": "Maintain NYLA’s bad words — the message is deleted",
       "guildOnly": true,
-      "ephemeral": true,
-      "requiresDefer": true
+      "ephemeral": false
     },
     {
-      "name": "nyla-wordlist",
-      "description": "Add or remove a word from a tier, or the whitelist",
+      "name": "banword",
+      "description": "Maintain NYLA’s ban words — obfuscation is caught too",
       "guildOnly": true,
-      "ephemeral": true,
-      "requiresDefer": true
+      "ephemeral": false
     },
     {
-      "name": "nyla-config",
-      "description": "Set the mute role, the log surface and the heat thresholds",
+      "name": "softword",
+      "description": "Maintain NYLA’s soft words — nudged, never deleted",
       "guildOnly": true,
-      "ephemeral": true,
-      "requiresDefer": true
+      "ephemeral": false
+    },
+    {
+      "name": "pardon",
+      "description": "Clear a member’s heat and lift their quarantine",
+      "guildOnly": true,
+      "ephemeral": true
     }
   ],
   "events": [
@@ -63,7 +78,21 @@
   "tasks": [],
   "routes": [],
   "middleware": [],
-  "components": [],
+  "components": [
+    "nyla:roleopen:",
+    "nyla:rolesave:",
+    "nyla:hookopen:",
+    "nyla:hooksave:",
+    "nyla:limitopen:",
+    "nyla:limitsave:",
+    "nyla:coolopen:",
+    "nyla:coolsave:",
+    "nyla:warn:",
+    "nyla:addopen:",
+    "nyla:addsave:",
+    "nyla:del:",
+    "nyla:page:"
+  ],
   "migrations": [
     "001_nyla_heat"
   ],

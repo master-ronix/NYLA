@@ -20,6 +20,12 @@ export interface CommandInteractionLike {
   readonly guildId?: string | null;
 }
 
+/** Who ran the command — every control the answer carries is minted for this id. */
+export function userIdOf(interaction: CommandInteractionLike): string {
+  const id = interaction.user?.id;
+  return typeof id === 'string' ? id : '';
+}
+
 /** The guild id a command is running in, or `null` when it is not in a guild. */
 export function guildIdOf(interaction: CommandInteractionLike): string | null {
   const id = interaction.guildId ?? null;

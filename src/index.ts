@@ -5,12 +5,12 @@ import type {
   ModulePage,
   SwastikModule,
 } from '@quixotic_mnemonics/swastik';
-import { nylaStatusCommand } from './commands/nyla-status.js';
-import { nylaResetCommand } from './commands/nyla-reset.js';
-import { nylaWordlistCommand } from './commands/nyla-wordlist.js';
-import { nylaConfigCommand } from './commands/nyla-config.js';
-import { nylaConfigPage, nylaResetPage, nylaStatusPage, nylaWordlistPage } from './pages/nyla.pages.js';
+import { wordguardCommand } from './commands/wordguard.js';
+import { badwordCommand, banwordCommand, softwordCommand } from './commands/tiers.js';
+import { pardonCommand } from './commands/pardon.js';
+import { badwordPage, banwordPage, pardonPage, softwordPage, wordguardPage } from './pages/nyla.pages.js';
 import { nylaEvents, type ModuleEventHandler } from './events/nyla.events.js';
+import { nylaComponents, type NylaComponentHandler } from './components/nyla.components.js';
 import { captureRuntime, hasDatabase, repository } from './lib/runtime.js';
 import manifestJson from './manifest.generated.js';
 
@@ -21,35 +21,38 @@ export interface NylaModule extends SwastikModule {
   readonly commands: readonly CommandDeclaration[];
   readonly pages: readonly ModulePage[];
   readonly events: readonly ModuleEventHandler[];
+  readonly components: readonly NylaComponentHandler[];
 }
 
 /**
  * NYLA — graduated moderation as a marketplace module.
  *
  * It holds `data.sql` because a heat ledger cannot live in an evictable cache: losing it means silently
- * releasing every muted member. The grant is the deployment's (`MODULE_SQL_GRANTS`), never the manifest's,
- * and the client arrives through the core's global `Symbol.for('core.Db')` — this module never builds one.
+ * releasing every quarantined member. The grant is the deployment's (`MODULE_SQL_GRANTS`), never the
+ * manifest's, and the client arrives through the core's global `Symbol.for('core.Db')` — this module never
+ * builds one.
  *
- * THE EXPORTS BELOW ARE NAMED ON PURPOSE. The host reads `commands`, `pages`, `events` and the lifecycle
- * hooks off the module namespace by name, with no `default` fallback: a bundle that exports only `default`
- * loads as a manifest with nothing attached — the commands are announced and every invocation is
- * UNKNOWN_COMMAND, and the declared events fire into no handler at all. Version 1.2.0 of this module had
- * exactly that shape: the manifest declared `messageCreate` and `guildMemberUpdate`, and the bundle exported
- * no `events`, so NYLA moderated nothing.
+ * THE EXPORTS BELOW ARE NAMED ON PURPOSE. The host reads `commands`, `pages`, `events`, `components` and the
+ * lifecycle hooks off the module namespace by name, with no `default` fallback: a bundle that exports only
+ * `default` loads as a manifest with nothing attached — the commands are announced and every invocation is
+ * UNKNOWN_COMMAND, and the declared events fire into no handler at all.
  */
 export const commands: readonly CommandDeclaration[] = [
-  nylaStatusCommand,
-  nylaResetCommand,
-  nylaWordlistCommand,
-  nylaConfigCommand,
+  wordguardCommand,
+  badwordCommand,
+  banwordCommand,
+  softwordCommand,
+  pardonCommand,
 ];
 export const pages: readonly ModulePage[] = [
-  nylaStatusPage,
-  nylaResetPage,
-  nylaWordlistPage,
-  nylaConfigPage,
+  wordguardPage,
+  badwordPage,
+  banwordPage,
+  softwordPage,
+  pardonPage,
 ];
 export const events: readonly ModuleEventHandler[] = nylaEvents;
+export const components: readonly NylaComponentHandler[] = nylaComponents;
 export const manifest = manifestJson as unknown as ModuleManifest;
 
 /**
@@ -63,7 +66,7 @@ export const onLoad = async (container: unknown): Promise<void> => {
   captureRuntime(container);
   if (!hasDatabase()) {
     console.log(
-      'nyla-no-database: this deployment granted NYLA no SQL — MODULE_SQL_GRANTS must include "nyla"; commands will answer and no event will be moderated',
+      'nyla-no-database: this deployment granted NYLA no SQL — MODULE_SQL_GRANTS must include "nyla"; the panels will open and no event will be moderated',
     );
     return;
   }
@@ -79,6 +82,7 @@ const nylaModule: NylaModule = {
   commands,
   pages,
   events,
+  components,
   onLoad,
 };
 
