@@ -31,6 +31,15 @@ describe('the manifest', () => {
   test('requests the voice intent its voice handler needs', () => {
     expect(manifest.intents).toContain('GuildVoiceStates');
   });
+
+  test('requests GUILD_MESSAGES, without which Discord sends no messageCreate at all', () => {
+    // MESSAGE_CONTENT (1 << 15) is privileged and only decides whether `content` is POPULATED on messages
+    // that arrive. Whether a message event arrives at all is GUILD_MESSAGES (1 << 9). The appendix says
+    // Dumby declares GUILD_MESSAGES by default; computeIntentsBitfield declares GUILDS plus whatever a
+    // module asks for (DOC-290, code-gap REC-070), so a module that wants messageCreate must ask.
+    expect(manifest.intents).toContain('GuildMessages');
+    expect(manifest.intents).toContain('MessageContent');
+  });
 });
 
 describe('the named exports the host reads', () => {

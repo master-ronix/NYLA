@@ -7,7 +7,7 @@ decays hourly, and a sustained pattern crosses a mute threshold.
 |---|---|
 | Tier | `marketplace` — opt-in, disabled by default, guild-scoped |
 | Package | `@quixotic_mnemonics/module-nyla` |
-| Intents | `MessageContent`, `GuildMembers`, `GuildVoiceStates` |
+| Intents | `GuildMessages`, `MessageContent`, `GuildMembers`, `GuildVoiceStates` |
 | Events | `messageCreate`, `guildMemberUpdate`, `voiceStateUpdate` |
 | Commands | `/wordguard`, `/badword`, `/banword`, `/softword`, `/pardon` |
 | Controls | 13 customId prefixes, every one gated on Administrator |
@@ -125,6 +125,11 @@ out of any of them.
 
 ## Prerequisites — outside this repository
 
+- **`GuildMessages` is what makes Discord send `messageCreate` at all**; `MessageContent` only decides
+  whether `content` is populated on what arrives. The appendix says Dumby declares `GUILD_MESSAGES` by
+  default, but `computeIntentsBitfield` declares `GUILDS` plus whatever a module asks for (DOC-290,
+  code-gap REC-070), so NYLA asks for it explicitly. Without it the module receives no message event and
+  moderates nothing — which is exactly what 3.2.0 did.
 - **`MessageContent`, `GuildMembers` and `GuildVoiceStates` are privileged / intent-gated.** The host
   accepts a module-declared privileged intent and warns at boot (`gateway-privileged-intents-requested`,
   `UR-20261128-251`), but `MessageContent` and `GuildMembers` must *also* be enabled for the application in
@@ -169,6 +174,10 @@ structurally; nothing in this repository can prove the API accepts what they bui
   one toggle), `/badword`, `/banword`, `/softword` (paginated lists with an add control and a red delete
   control beside every word), `/pardon` (the renamed reset). Thirteen component handlers, eleven emoji drawn
   for the module. **Breaking:** the four `nyla-*` commands are gone.
+- **3.2.1** — `GuildMessages` added to the manifest intents. 3.0.0–3.2.0 declared `MessageContent` alone:
+  the privileged bit that populates `content`, not the bit that delivers the event. Discord sent no
+  `messageCreate`, so nothing was scanned and nothing was logged — the `nyla-message-seen` diagnostic added
+  in 3.2.0 was right and simply never fired.
 - **3.2.0** — the panels, after the first live run.
   - The pager's three controls shared one customId on a single-page list (`nyla:page:<inv>:<tier>:0`), so
     the renderer's duplicate-id guard dropped two of them: one disabled chevron. The ids are distinct now,
