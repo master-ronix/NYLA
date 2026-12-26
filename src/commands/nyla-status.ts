@@ -14,6 +14,10 @@ export const nylaStatusCommand = defineCommand({
   pages: ['nyla-status'],
   guildOnly: true,
   ephemeral: true,
+  // Every NYLA command answers with its own Components V2 message, and the host answers that with
+  // `editReply` — which needs an acknowledged interaction. Without this the reply is never deferred and
+  // the edit throws "the reply to this interaction has not been sent or deferred".
+  requiresDefer: true,
   permissions: { rbac: 'MOD' },
   options: [
     {

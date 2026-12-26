@@ -69,3 +69,19 @@ describe('the named exports the host reads', () => {
     }
   });
 });
+
+describe('the command contract with the host', () => {
+  test('every command is deferred, because every command answers with its own message', () => {
+    // The host answers a `CommandPageData.message` with `interaction.editReply(...)` and nothing else —
+    // it does not defer on the module's behalf. A command that returns a message without `requiresDefer`
+    // therefore throws "the reply to this interaction has not been sent or deferred".
+    for (const command of commands) expect(command.requiresDefer).toBe(true);
+  });
+
+  test('every command is guild-only and private', () => {
+    for (const command of commands) {
+      expect(command.guildOnly).toBe(true);
+      expect(command.ephemeral).toBe(true);
+    }
+  });
+});

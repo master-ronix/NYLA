@@ -62,10 +62,12 @@ export function notice(
   options: { ephemeral?: boolean } = {},
 ): ComponentsV2Message {
   const blocks = lines.filter((line) => line.trim() !== '').map((line) => textDisplay(line));
-  return buildComponentsV2(
-    [accent === undefined ? container(blocks) : container(blocks, accent)],
-    options.ephemeral === true ? { ephemeral: true } : {},
-  );
+  // The private grammar carries NO accent colour: a coloured container is a public-surface signal, and the
+  // framework's own renderer drops it for an ephemeral message for that reason.
+  const colour = options.ephemeral === true ? undefined : accent;
+  return buildComponentsV2([colour === undefined ? container(blocks) : container(blocks, colour)], {
+    ...(options.ephemeral === true ? { ephemeral: true } : {}),
+  });
 }
 
 /** The display name a member is known by, from whichever of the two objects carries it. */
