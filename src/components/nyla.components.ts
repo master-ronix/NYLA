@@ -20,7 +20,7 @@ import { textInputModal, type ModalPayload } from '@quixotic_mnemonics/swastik';
 import { readDeletePayload, tierBlocks, tierByCode, tierOf, wordguardBlocks, type RenderBlock } from '../wordguard/blocks.js';
 import { parseInteger, parseRoleId, parseWebhookUrl, parseWord } from '../wordguard/inputs.js';
 import { configSurface, heatStore, settingsFor } from '../lib/runtime.js';
-import { auditLine } from '../services/moderation.js';
+import { auditCard } from '../services/moderation.js';
 import type { NylaSettings } from '../config.js';
 
 export interface NylaInvocation {
@@ -92,9 +92,9 @@ async function tierPanel(
 }
 
 /** What the guild's log surface is told about a change a control just made. */
-async function audit(guildId: string, line: string): Promise<void> {
+async function audit(guildId: string, title: string, lines: readonly string[]): Promise<void> {
   const settings = await settingsOf(guildId);
-  await auditLine(settings, line);
+  await auditCard(settings, title, lines);
 }
 
 /**
@@ -153,7 +153,10 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       }
       const failure = await writePatch(guildId, { muteRoleId: roleId });
       if (failure !== null) return await wordguard(guildId, invoker, failure);
-      await audit(guildId, `nyla-audit guild=${guildId} actor=${invoker} action=role set=${roleId}`);
+      await audit(guildId, 'NYLA · quarantine role', [
+        `**Role** · <@&${roleId}>`,
+        `-# by <@${invoker}>`,
+      ]);
       return await wordguard(guildId, invoker);
     },
   },
@@ -185,7 +188,10 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       }
       const failure = await writePatch(guildId, { logWebhookUrl: url });
       if (failure !== null) return await wordguard(guildId, invoker, failure);
-      await audit(guildId, `nyla-audit guild=${guildId} actor=${invoker} action=webhook set`);
+      await audit(guildId, 'NYLA · log webhook', [
+        `**Webhook** · set`,
+        `-# by <@${invoker}>`,
+      ]);
       return await wordguard(guildId, invoker);
     },
   },
@@ -227,7 +233,10 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       }
       const failure = await writePatch(guildId, { muteThreshold: value });
       if (failure !== null) return await wordguard(guildId, invoker, failure);
-      await audit(guildId, `nyla-audit guild=${guildId} actor=${invoker} action=threshold set=${value}`);
+      await audit(guildId, 'NYLA · threshold', [
+        `**Quarantines above** · ${value}`,
+        `-# by <@${invoker}>`,
+      ]);
       return await wordguard(guildId, invoker);
     },
   },
@@ -263,7 +272,10 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       }
       const failure = await writePatch(guildId, { decayPerHour: value });
       if (failure !== null) return await wordguard(guildId, invoker, failure);
-      await audit(guildId, `nyla-audit guild=${guildId} actor=${invoker} action=cooldown set=${value}`);
+      await audit(guildId, 'NYLA · cooldown', [
+        `**Heat lost each hour** · ${value}`,
+        `-# by <@${invoker}>`,
+      ]);
       return await wordguard(guildId, invoker);
     },
   },
@@ -296,7 +308,10 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       const current = await settingsOf(guildId);
       const failure = await writePatch(guildId, { warnMember: !current.warnMember });
       if (failure !== null) return await wordguard(guildId, invoker, failure);
-      await audit(guildId, `nyla-audit guild=${guildId} actor=${invoker} action=warn set=${String(!current.warnMember)}`);
+      await audit(guildId, 'NYLA · warning', [
+        `**Warn the member** · ${!current.warnMember ? 'on' : 'off'}`,
+        `-# by <@${invoker}>`,
+      ]);
       return await wordguard(guildId, invoker);
     },
   },
@@ -333,7 +348,10 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
         return await tierPanel(guildId, tier.id, 0, invoker, `\`${word}\` is already in ${tier.label.toLowerCase()}.`);
       }
       await store.addWord(guildId, tier.id, word);
-      await audit(guildId, `nyla-audit guild=${guildId} actor=${invoker} action=add tier=${tier.id} word=${word}`);
+      await audit(guildId, `NYLA · ${tier.noun} added`, [
+        `**${tier.label}** · \`${word}\``,
+        `-# by <@${invoker}>`,
+      ]);
       return await tierPanel(guildId, tier.id, Number.isFinite(page) ? page : 0, invoker);
     },
   },
@@ -377,7 +395,10 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       const word = readDeletePayload(payload, lists[tier.id]);
       if (word === null) return await tierPanel(guildId, tier.id, page, invoker, 'That word is already gone.');
       await store.removeWord(guildId, tier.id, word);
-      await audit(guildId, `nyla-audit guild=${guildId} actor=${invoker} action=remove tier=${tier.id} word=${word}`);
+      await audit(guildId, `NYLA · ${tier.noun} removed`, [
+        `**${tier.label}** · \`${word}\``,
+        `-# by <@${invoker}>`,
+      ]);
       return await tierPanel(guildId, tier.id, page, invoker);
     },
   },

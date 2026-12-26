@@ -61,42 +61,112 @@ function mask(word: string): string {
  * guild set one. A guild that set neither gets no log — which is a choice, not a failure, and the command
  * that shows the configuration says so.
  */
+/** Discord's red, for an incident; NYLA's own accent, for an audit line. */
+const ACCENT_VIOLATION = 0xed4245;
+const ACCENT_AUDIT = 0xf00070;
+
 /**
- * Post one line to the guild's webhook, with no guild object in hand.
+ * POST a Components V2 card to a channel webhook.
  *
- * A control handler is handed a guildId and nothing else, so the channel half of `logLine` is unavailable
- * there — the webhook is the only log surface a component can reach. That is what makes a configuration
- * change auditable: the same webhook that receives violations receives who changed what.
+ * `?with_components=true` is REQUIRED, and its absence is why a webhook that received nothing looked like a
+ * webhook that worked: without it Discord accepts the request and silently drops `components`. With the
+ * `IS_COMPONENTS_V2` flag set the message may carry components ONLY — a `content` or `embeds` field beside
+ * them is a 400. The URL may already carry a query, so the parameter is appended, never concatenated.
  */
-export async function auditLine(settings: NylaSettings, line: string): Promise<void> {
-  if (settings.logWebhookUrl === null) return;
+async function postWebhook(url: string, payload: unknown): Promise<boolean> {
+  const target = url.includes('?') ? `${url}&with_components=true` : `${url}?with_components=true`;
   try {
-    await fetch(settings.logWebhookUrl, {
+    const response = await fetch(target, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ content: line, allowed_mentions: { parse: [] } }),
+      body: JSON.stringify(payload),
     });
+    return response?.ok !== false;
   } catch {
-    // An audit line that cannot be delivered must never take the control down with it.
+    // A log that cannot be delivered must never take the moderation path down with it.
+    return false;
   }
 }
 
-export async function logLine(guild: GuildLike | undefined, settings: NylaSettings, line: string): Promise<void> {
+/** One line of a card: never lets a fence inside the content break the code block around it. */
+function clip(text: string, max: number): string {
+  const flat = text.replace(/```/g, "'''").replace(/\r?\n/g, ' ');
+  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
+}
+
+/**
+ * A control's change, posted to the webhook the guild configured.
+ *
+ * A control handler is handed a guildId and no guild object, so the channel half of `logViolation` is
+ * unavailable there — the webhook is the only log surface a component can reach. That is what makes a
+ * configuration change auditable: the same webhook that receives violations receives who changed what.
+ */
+export async function auditCard(
+  settings: NylaSettings,
+  title: string,
+  lines: readonly string[],
+): Promise<void> {
+  if (settings.logWebhookUrl === null) return;
+  await postWebhook(settings.logWebhookUrl, notice([`**${title}**`, ...lines], ACCENT_AUDIT));
+}
+
+/** What a violation card says — the original bot's fields, in the framework's own components. */
+export interface ViolationReport {
+  readonly title: string;
+  readonly userId: string;
+  readonly channelId?: string;
+  readonly heat: number;
+  readonly violations: number;
+  /** The matched word, already masked. */
+  readonly words: string;
+  readonly deleted: boolean;
+  readonly muted: boolean;
+  readonly content: string;
+  /** One extra fact: `nickname`, `voice`, and so on. */
+  readonly note?: string;
+}
+
+/**
+ * Post a violation card to the guild's log surface: the configured channel if it still exists, else the
+ * configured webhook.
+ *
+ * The card is Components V2, not a classic embed. ADR-001 bans the embed for module code outright, and a
+ * webhook accepts the same components the renderer uses — `IS_COMPONENTS_V2` plus a container, sent with
+ * `with_components=true`. The information is the original bot's: who, where, heat, the detected word, what
+ * was done, and the message as it stood.
+ */
+export async function logViolation(
+  guild: GuildLike | undefined,
+  settings: NylaSettings,
+  report: ViolationReport,
+): Promise<void> {
+  const actions = [
+    report.deleted ? 'message deleted' : 'message kept',
+    ...(report.muted ? ['quarantined'] : []),
+    ...(report.note === undefined ? [] : [report.note]),
+  ];
+  const lines: string[] = [
+    `**${report.title}**`,
+    `**User** · <@${report.userId}>${report.channelId === undefined ? '' : `  ·  **Channel** · <#${report.channelId}>`}`,
+    `**Heat** · ${report.heat}  ·  violations ${report.violations}`,
+    `**Detected** · ${report.words}`,
+    `**Actions** · ${actions.join('  ·  ')}`,
+  ];
+  if (report.content.trim() !== '') {
+    lines.push(`**Content (partial)**\n\`\`\`\n${clip(report.content, 300)}\n\`\`\``);
+  }
+  lines.push(
+    `-# user ${report.userId}  ·  ${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC`,
+  );
+
+  const payload = notice(lines, ACCENT_VIOLATION);
   const channel = channelOf(guild, settings.logChannelId);
   if (channel !== undefined) {
-    await sendDirect(channel, notice([line]));
+    await sendDirect(channel, payload);
     return;
   }
   if (settings.logWebhookUrl === null) return;
-  try {
-    await fetch(settings.logWebhookUrl, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ content: line, allowed_mentions: { parse: [] } }),
-    });
-  } catch {
-    // A log that cannot be delivered must never take the moderation path down with it.
-  }
+  await postWebhook(settings.logWebhookUrl, payload);
 }
 
 async function applyMuteDecision(
@@ -173,7 +243,18 @@ export async function moderateMessage(message: MessageLike, env: ModerationEnv):
       `Heat: ${heat} · Violations: ${violations}`,
       `Please change it — a flagged name also removes you from voice.`,
     ]);
-    await logLine(guild, settings, `nyla-nickname guild=${guildId} user=${author.id} tier=${nickTier} heat=${heat}`);
+    await logViolation(guild, settings, {
+      title: 'Violation detected · display name',
+      userId: author.id,
+      ...(message.channel?.id === undefined ? {} : { channelId: message.channel.id }),
+      heat,
+      violations,
+      words: `(${nickTier})`,
+      deleted,
+      muted,
+      content: name,
+      note: 'display name',
+    });
   }
 
   const content = message.content ?? '';
@@ -208,11 +289,17 @@ export async function moderateMessage(message: MessageLike, env: ModerationEnv):
       `Heat: ${heat} · Violations: ${violations}`,
       deleted ? 'The message was removed.' : 'Please keep this server family-friendly.',
     ]);
-    await logLine(
-      guild,
-      settings,
-      `nyla-violation guild=${guildId} user=${author.id} tier=${hit.tier} word=${mask(hit.word)} heat=${heat} deleted=${String(deleted)} muted=${String(muted)}`,
-    );
+    await logViolation(guild, settings, {
+      title: 'Violation detected',
+      userId: author.id,
+      ...(message.channel?.id === undefined ? {} : { channelId: message.channel.id }),
+      heat,
+      violations,
+      words: `${mask(hit.word)}  (${hit.tier})`,
+      deleted,
+      muted,
+      content,
+    });
   }
 
   return { hits: allHits, deleted, muted, heat, violations };
@@ -237,11 +324,17 @@ export async function moderateNickname(
     `The name "${name}" contains a word this server filters (${tier}).`,
     `Heat: ${recorded.standing.heat} · Violations: ${recorded.standing.violations}`,
   ]);
-  await logLine(
-    guild,
-    env.settings,
-    `nyla-nickname guild=${guild.id} user=${member.id} tier=${tier} heat=${recorded.standing.heat}`,
-  );
+  await logViolation(guild, env.settings, {
+    title: 'Violation detected · display name',
+    userId: member.id,
+    heat: recorded.standing.heat,
+    violations: recorded.standing.violations,
+    words: `(${tier})`,
+    deleted: false,
+    muted: recorded.standing.muted,
+    content: name,
+    note: 'display name',
+  });
   return true;
 }
 
@@ -277,9 +370,29 @@ export async function enforceVoice(
       `Your display name "${name}" contains a word this server filters.`,
       `Heat: ${recorded.standing.heat} · Violations: ${recorded.standing.violations}`,
     ]);
-    await logLine(guild, env.settings, `nyla-voice guild=${guild.id} user=${member.id} reason=nickname`);
+    await logViolation(guild, env.settings, {
+      title: 'Voice action',
+      userId: member.id,
+      heat: recorded.standing.heat,
+      violations: recorded.standing.violations,
+      words: '(display name)',
+      deleted: false,
+      muted: recorded.standing.muted,
+      content: name,
+      note: 'disconnected · display name',
+    });
   } else {
-    await logLine(guild, env.settings, `nyla-voice guild=${guild.id} user=${member.id} reason=muted heat=${settled.standing.heat}`);
+    await logViolation(guild, env.settings, {
+      title: 'Voice action',
+      userId: member.id,
+      heat: settled.standing.heat,
+      violations: settled.standing.violations,
+      words: '(quarantined)',
+      deleted: false,
+      muted: settled.standing.muted,
+      content: '',
+      note: 'disconnected · quarantined',
+    });
   }
   return gone;
 }

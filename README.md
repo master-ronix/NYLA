@@ -108,6 +108,25 @@ not the place for a slur list: it is policy, it is jurisdiction-specific, and it
 Five tiers: `softword`, `badword`, `banword`, `whitelist`, `regex` — `/nyla-wordlist` toggles a word in or
 out of any of them.
 
+## The log surface
+
+A guild points NYLA at a channel (`logChannelId`) or a webhook (`logWebhookUrl`) with `/wordguard`. Every
+violation, every voice action and every control change is posted there as a **Components V2 card** — the
+same components the renderer uses, not a classic embed (ADR-001 bans the embed for module code outright).
+
+A violation card carries the original bot's fields: who (`<@user>`), where (`<#channel>`), heat and
+violation count, the masked word with its tier, what was done (deleted / quarantined), the message content
+in a code block, and a footer line with the user id and the UTC time.
+
+A control change posts a smaller card — what changed and who changed it.
+
+Two things a webhook needs that are easy to miss, and both are load-bearing:
+
+- **`?with_components=true`** on the URL. Without it Discord accepts the request and silently drops
+  `components` — a webhook that receives nothing looks exactly like a webhook that works.
+- With `IS_COMPONENTS_V2` set the body may carry `components` **only**; a `content` or `embeds` field
+  beside them is a 400.
+
 ## Configuration
 
 `/wordguard` shows the guild's settings and every control writes the one key it governs.
@@ -174,6 +193,10 @@ structurally; nothing in this repository can prove the API accepts what they bui
   one toggle), `/badword`, `/banword`, `/softword` (paginated lists with an add control and a red delete
   control beside every word), `/pardon` (the renamed reset). Thirteen component handlers, eleven emoji drawn
   for the module. **Breaking:** the four `nyla-*` commands are gone.
+- **3.3.0** — the log surface is a card, not a line. Violation and audit posts are Components V2 messages
+  sent to the webhook with `with_components=true`, carrying the original bot's fields (user, channel, heat,
+  detected word, actions, message content, footer). A fence in the message content cannot break out of the
+  code block around it.
 - **3.2.1** — `GuildMessages` added to the manifest intents. 3.0.0–3.2.0 declared `MessageContent` alone:
   the privileged bit that populates `content`, not the bit that delivers the event. Discord sent no
   `messageCreate`, so nothing was scanned and nothing was logged — the `nyla-message-seen` diagnostic added
