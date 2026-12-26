@@ -92,9 +92,12 @@ holds `data.sql`.
 
 ## Verified
 
+The suite is counted by the runner, not transcribed here — a hand-typed count is the number that goes
+stale the moment a test is added.
+
 ```
 npm run typecheck      # tsc --noEmit, exit 0
-npm test               # 79 assertions, 8 files, all passing
+npm test               # the suite: every file passes (8 files)
 npm run build          # dist/index.js, one file, the SDK inlined
 node vendor/check-module-contract.mjs manifest.json --tag v2.0.0
 ```
