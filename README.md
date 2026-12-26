@@ -94,7 +94,7 @@ holds `data.sql`.
 
 ```
 npm run typecheck      # tsc --noEmit, exit 0
-npm test               # 75 assertions, 7 files, all passing
+npm test               # 79 assertions, 8 files, all passing
 npm run build          # dist/index.js, one file, the SDK inlined
 node vendor/check-module-contract.mjs manifest.json --tag v2.0.0
 ```
@@ -103,7 +103,7 @@ The suite covers: tier weights, the hysteresis band at every boundary, decay on 
 mute crossing, reset, the word-list toggle and its refusals, look-alike folding, repeat collapse,
 separator-consistent obfuscation matching including the negative cases, suffix inflection, spoiler
 handling, the full message flow against a fake Discord (delete / heat / warn / mute / DM-closed fallback),
-the nickname and voice paths, and the manifest against the SDK schema and the named exports the host reads.
+the nickname and voice paths, the container capture (`core.Db` is the client, its `knex` is the callable one), and the manifest against the SDK schema and the named exports the host reads.
 
 **Not verified here:** a live gateway. The tests drive the handlers with fake Discord objects typed
 structurally; nothing in this repository can prove the API accepts what they build.
