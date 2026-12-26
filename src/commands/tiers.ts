@@ -26,7 +26,9 @@ function tierCommand(tier: TierMeta): CommandDeclaration {
         page: tier.id,
         data: { density: 'D', blocks },
       });
-      if (guildId === null) return empty([]);
+      if (guildId === null) {
+        return empty([{ kind: 'text', content: '**NYLA works in a guild only.**' }]);
+      }
       const repo = repository();
       if (repo === undefined) {
         return empty([

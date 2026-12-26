@@ -21,7 +21,10 @@ export const wordguardCommand = defineCommand({
     const guildId = context.identity.guildId ?? interaction.guildId ?? null;
     const invokerId = userIdOf(interaction);
     if (guildId === null) {
-      return { page: 'wordguard', data: { density: 'D', blocks: [] } };
+      return {
+        page: 'wordguard',
+        data: { density: 'D', blocks: [{ kind: 'text', content: '**NYLA works in a guild only.**' }] },
+      };
     }
     const settings = await settingsFor(guildId, context.config);
     return {
