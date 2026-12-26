@@ -1,0 +1,188 @@
+/**
+ * The moderation service: the only place a heat number changes.
+ *
+ * Commands and event handlers both call it; it calls the repository. That is the three-layer rule, and it
+ * is also what makes the behaviour testable — the store is an interface, so the tests run the real
+ * decisions against an in-memory store with a fake clock.
+ */
+import { decideMute, decay, heatFor, type HeatPolicy, type MuteDecision, type ViolationTier } from './heat-policy.js';
+import type { HeatRow, WordTier } from '../repositories/heat-repository.js';
+import type { WordLists } from './violation-scan.js';
+
+/** The half of the repository this service uses. */
+export interface HeatStore {
+  find(guildId: string, userId: string): Promise<HeatRow | null>;
+  upsert(row: HeatRow): Promise<void>;
+  reset(guildId: string, userId: string): Promise<void>;
+  words(guildId: string): Promise<WordLists>;
+  wordsFor(guildId: string, tier: WordTier): Promise<readonly string[]>;
+  hasWord(guildId: string, tier: WordTier, word: string): Promise<boolean>;
+  addWord(guildId: string, tier: WordTier, word: string): Promise<void>;
+  removeWord(guildId: string, tier: WordTier, word: string): Promise<number>;
+}
+
+export interface Standing {
+  readonly heat: number;
+  readonly violations: number;
+  readonly muted: boolean;
+  /** Epoch ms of the last violation, or `null`. */
+  readonly lastViolationMs: number | null;
+}
+
+export interface Settled {
+  readonly standing: Standing;
+  /** What the hysteresis band says to do with the mute role now. */
+  readonly decision: MuteDecision;
+}
+
+export interface Recorded extends Settled {
+  /** Heat this call added, before any decay. */
+  readonly added: number;
+}
+
+export type WordOutcome = 'added' | 'removed' | 'invalid-tier' | 'invalid-word';
+
+const MAX_WORD_LENGTH = 200;
+
+/** How long a member has to go before their heat starts falling — the unit the bot decayed in. */
+export const HOUR_MS = 3_600_000;
+
+function emptyStanding(): Standing {
+  return { heat: 0, violations: 0, muted: false, lastViolationMs: null };
+}
+
+function toStanding(row: HeatRow): Standing {
+  return {
+    heat: row.heat,
+    violations: row.violations,
+    muted: row.muted,
+    lastViolationMs: row.updatedAt > 0 ? row.updatedAt : null,
+  };
+}
+
+export class NylaService {
+  constructor(
+    private readonly store: HeatStore,
+    private readonly policy: HeatPolicy,
+    private readonly now: () => number = () => Date.now(),
+  ) {}
+
+  /** Heat after the time since the row was last written. */
+  private decayed(row: HeatRow): number {
+    return decay(row.heat, this.now() - row.updatedAt, this.policy);
+  }
+
+  /**
+   * Read a member's standing, applying the decay that has accrued since the row was written.
+   *
+   * Decay is applied ON READ and persisted when it moved the number: the bot swept the table every hour
+   * with a timer, and a module has no timer here by choice — a read path that already touches the row is
+   * the cheaper place to do the arithmetic, and it cannot fall behind.
+   */
+  async standing(guildId: string, userId: string): Promise<Standing> {
+    const row = await this.store.find(guildId, userId);
+    if (row === null) return emptyStanding();
+    const heat = this.decayed(row);
+    if (heat !== row.heat) {
+      await this.store.upsert({ ...row, heat, updatedAt: this.now() });
+    }
+    return { heat, violations: row.violations, muted: row.muted, lastViolationMs: toStanding(row).lastViolationMs };
+  }
+
+  /**
+   * Decay the row and say what the band decides about the mute.
+   *
+   * This is the half the bot's hourly sweep did: a muted member whose heat has fallen to the lower
+   * threshold is released. It runs when the member is next seen, so a mute lifts on the next message they
+   * send rather than on an hour boundary.
+   */
+  async settle(guildId: string, userId: string): Promise<Settled> {
+    const row = await this.store.find(guildId, userId);
+    if (row === null) {
+      return { standing: emptyStanding(), decision: 'hold' };
+    }
+    const heat = this.decayed(row);
+    const decision = decideMute(heat, row.muted, this.policy);
+    const muted = decision === 'unmute' ? false : row.muted;
+    if (heat !== row.heat || muted !== row.muted) {
+      await this.store.upsert({ ...row, heat, muted, updatedAt: this.now() });
+    }
+    return {
+      standing: { heat, violations: row.violations, muted, lastViolationMs: toStanding(row).lastViolationMs },
+      decision,
+    };
+  }
+
+  /** Add one violation of each tier, and return the standing and the mute decision that follow. */
+  async record(
+    guildId: string,
+    userId: string,
+    tiers: readonly ViolationTier[],
+  ): Promise<Recorded> {
+    const now = this.now();
+    const row = await this.store.find(guildId, userId);
+    const base = row === null ? 0 : this.decayed(row);
+    const added = tiers.reduce((total, tier) => total + heatFor(tier, this.policy), 0);
+    const heat = base + added;
+    const violations = (row === null ? 0 : row.violations) + tiers.length;
+    const wasMuted = row === null ? false : row.muted;
+    const decision = decideMute(heat, wasMuted, this.policy);
+    const muted = decision === 'mute' ? true : decision === 'unmute' ? false : wasMuted;
+    await this.store.upsert({
+      guildId,
+      userId,
+      heat,
+      violations,
+      muted,
+      updatedAt: now,
+    });
+    return {
+      standing: { heat, violations, muted, lastViolationMs: now },
+      decision,
+      added,
+    };
+  }
+
+  /** Forget a member: heat, violations and the mute flag, as `/nyla-reset` does. */
+  async reset(guildId: string, userId: string): Promise<void> {
+    await this.store.reset(guildId, userId);
+  }
+
+  /** The guild's lists, for the scanner. */
+  async lists(guildId: string): Promise<WordLists> {
+    return this.store.words(guildId);
+  }
+
+  /**
+   * Add a word to a tier, or take it out again — the bot's `/addword` toggled the same way.
+   *
+   * A word that is not a word is refused rather than stored: empty, over 200 characters, or a regex that
+   * does not compile. A pattern that cannot be compiled is not a rule, and storing it would leave a guild
+   * believing a rule is in force that never fires.
+   */
+  async toggleWord(guildId: string, tier: string, rawWord: string): Promise<WordOutcome> {
+    if (!(tier === 'softword' || tier === 'badword' || tier === 'banword' || tier === 'whitelist' || tier === 'regex')) {
+      return 'invalid-tier';
+    }
+    const word = rawWord.trim().toLowerCase();
+    if (word.length === 0 || word.length > MAX_WORD_LENGTH) return 'invalid-word';
+    if (tier === 'regex') {
+      try {
+        new RegExp(word, 'i');
+      } catch {
+        return 'invalid-word';
+      }
+    }
+    if (await this.store.hasWord(guildId, tier, word)) {
+      await this.store.removeWord(guildId, tier, word);
+      return 'removed';
+    }
+    await this.store.addWord(guildId, tier, word);
+    return 'added';
+  }
+
+  /** The words of one tier, for `/nyla-status` and the wordlist page. */
+  async listTier(guildId: string, tier: WordTier): Promise<readonly string[]> {
+    return this.store.wordsFor(guildId, tier);
+  }
+}

@@ -12,15 +12,26 @@ export interface HeatPolicy {
   readonly softHeat: number;
   readonly badHeat: number;
   readonly banHeat: number;
+  readonly regexHeat: number;
+  readonly nicknameHeat: number;
   readonly muteThreshold: number;
   readonly unmuteThreshold: number;
   readonly decayPerHour: number;
 }
 
+/**
+ * The weights the Python bot used, kept exactly: soft 5, bad 10, ban 20, regex 15, nickname 2.
+ *
+ * The nickname weight is the one that used to be wrong here — it was derived as half the soft weight,
+ * which rounded 2.5 up to 3 and made a bad nickname cost more than the bot ever charged for it. It is a
+ * number of its own now, and a test holds it to the bot's.
+ */
 export const DEFAULT_POLICY: HeatPolicy = {
   softHeat: 5,
   badHeat: 10,
   banHeat: 20,
+  regexHeat: 15,
+  nicknameHeat: 2,
   muteThreshold: 50,
   unmuteThreshold: 10,
   decayPerHour: 5,
@@ -36,9 +47,9 @@ export function heatFor(tier: ViolationTier, policy: HeatPolicy): number {
     case 'banword':
       return policy.banHeat;
     case 'regex':
-      return Math.round((policy.softHeat + policy.badHeat) / 2);
+      return policy.regexHeat;
     case 'nickname':
-      return Math.max(1, Math.round(policy.softHeat / 2));
+      return policy.nicknameHeat;
   }
 }
 

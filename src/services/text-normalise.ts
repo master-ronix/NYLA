@@ -81,3 +81,31 @@ export function findMatches(text: string, list: readonly string[]): string[] {
   }
   return [...hits].sort();
 }
+
+/** Does the text carry a spoiler — `||like this||`? */
+export function hasSpoilers(input: string): boolean {
+  return /\|\|.*?\|\|/s.test(input);
+}
+
+/** The text outside the spoilers. */
+export function stripSpoilers(input: string): string {
+  return input.replace(/\|\|.*?\|\|/gs, ' ');
+}
+
+/**
+ * The text inside the spoilers.
+ *
+ * The bot scanned these separately and so does this: a slur behind a spoiler bar is still a slur, and a
+ * message that is only a spoiler must not be judged as empty text.
+ */
+export function extractSpoilers(input: string): string[] {
+  const out: string[] = [];
+  const pattern = /\|\|(.*?)\|\|/gs;
+  let match = pattern.exec(input);
+  while (match !== null) {
+    const captured = match[1];
+    if (captured !== undefined) out.push(captured);
+    match = pattern.exec(input);
+  }
+  return out;
+}

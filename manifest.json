@@ -1,10 +1,13 @@
 {
   "name": "nyla",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "description": "Graduated moderation: heat accrues per violation, decays hourly, and mutes at a threshold.",
   "tier": "marketplace",
   "devUsername": "master-ronix",
   "visibility": "public",
+  "source": {
+    "repository": "master-ronix/NYLA"
+  },
   "ui": {
     "displayName": "NYLA",
     "icon": "dumby_nyla",
@@ -14,13 +17,20 @@
   "marketplaceCategory": "security",
   "intents": [
     "MessageContent",
-    "GuildMembers"
+    "GuildMembers",
+    "GuildVoiceStates"
   ],
   "partials": [],
   "commands": [
     {
       "name": "nyla-status",
-      "description": "Show a member's heat, violations and mute state",
+      "description": "Show a member’s heat, violations and mute state",
+      "guildOnly": true,
+      "ephemeral": true
+    },
+    {
+      "name": "nyla-reset",
+      "description": "Reset a member’s heat and lift their mute",
       "guildOnly": true,
       "ephemeral": true
     },
@@ -31,15 +41,16 @@
       "ephemeral": true
     },
     {
-      "name": "nyla-reset",
-      "description": "Reset a member's heat and lift their mute",
+      "name": "nyla-config",
+      "description": "Set the mute role, the log surface and the heat thresholds",
       "guildOnly": true,
       "ephemeral": true
     }
   ],
   "events": [
     "messageCreate",
-    "guildMemberUpdate"
+    "guildMemberUpdate",
+    "voiceStateUpdate"
   ],
   "repositories": [
     "HeatRepository"
@@ -59,12 +70,18 @@
     "softHeat": 5,
     "badHeat": 10,
     "banHeat": 20,
+    "regexHeat": 15,
+    "nicknameHeat": 2,
     "muteThreshold": 50,
     "unmuteThreshold": 10,
     "decayPerHour": 5,
     "muteRoleId": null,
     "logChannelId": null,
-    "deleteOnBanWord": true
+    "logWebhookUrl": null,
+    "deleteOnBadWord": true,
+    "deleteOnBanWord": true,
+    "deleteOnRegex": true,
+    "warnMember": true
   },
   "eventsCatalog": [],
   "render": {

@@ -1,0 +1,176 @@
+/**
+ * The Discord objects NYLA touches, typed structurally.
+ *
+ * A module bundle may depend on `@quixotic_mnemonics/swastik` and nothing else — no discord.js, no Node
+ * built-ins. Discord objects arrive as event arguments and as the interaction, so they are described here
+ * by the surface this module uses and by nothing more. Every call is guarded: a payload shape that changed
+ * is a skipped action, never a throw inside a gateway handler.
+ */
+import { buildComponentsV2, container, textDisplay, type ComponentsV2Message } from '@quixotic_mnemonics/swastik';
+
+/** The runtime provides it; the module's `lib` is ES-only, so it is declared rather than widening the build. */
+declare const setTimeout: (fn: () => void, ms: number) => unknown;
+
+export interface SendableLike {
+  send?(payload: unknown): Promise<unknown>;
+}
+
+export interface RoleCollectionLike {
+  add?(roleId: string): Promise<unknown>;
+  remove?(roleId: string): Promise<unknown>;
+}
+
+export interface GuildLike {
+  readonly id: string;
+  readonly channels?: { readonly cache?: { get?(id: string): SendableLike | undefined } };
+  readonly roles?: { readonly cache?: { get?(id: string): { readonly id: string } | undefined } };
+}
+
+export interface MemberLike {
+  readonly id: string;
+  readonly displayName?: string;
+  readonly nickname?: string | null;
+  readonly user?: { readonly id: string; readonly bot?: boolean; readonly username?: string } & SendableLike;
+  readonly guild?: GuildLike;
+  readonly roles?: RoleCollectionLike;
+  readonly voice?: { readonly channelId?: string | null; disconnect?(force?: boolean): Promise<unknown> };
+  edit?(payload: unknown): Promise<unknown>;
+  send?(payload: unknown): Promise<unknown>;
+}
+
+export interface MessageLike {
+  readonly id?: string;
+  readonly content?: string;
+  readonly author?: { readonly id: string; readonly bot?: boolean; readonly username?: string } & SendableLike;
+  readonly member?: MemberLike;
+  readonly guild?: GuildLike;
+  readonly channel?: SendableLike & { readonly id?: string };
+  delete?(): Promise<unknown>;
+}
+
+export interface VoiceStateLike {
+  readonly channelId?: string | null;
+  readonly channel?: { readonly id: string } | null;
+  readonly member?: MemberLike;
+  readonly guild?: GuildLike;
+}
+
+/** A Components V2 notice — the only shape a module may put on the wire (ADR-001, the embed ban). */
+export function notice(
+  lines: readonly string[],
+  accent?: number,
+  options: { ephemeral?: boolean } = {},
+): ComponentsV2Message {
+  const blocks = lines.filter((line) => line.trim() !== '').map((line) => textDisplay(line));
+  return buildComponentsV2(
+    [accent === undefined ? container(blocks) : container(blocks, accent)],
+    options.ephemeral === true ? { ephemeral: true } : {},
+  );
+}
+
+/** The display name a member is known by, from whichever of the two objects carries it. */
+export function displayNameOf(member: MemberLike | undefined, fallback: string): string {
+  if (member === undefined) return fallback;
+  const name = member.displayName ?? member.nickname ?? member.user?.username;
+  return typeof name === 'string' && name !== '' ? name : fallback;
+}
+
+export async function deleteMessage(message: MessageLike): Promise<boolean> {
+  if (typeof message.delete !== 'function') return false;
+  try {
+    await message.delete();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Send a private notice. Returns whether it was delivered; a closed inbox is not an error. */
+export async function sendDirect(target: SendableLike | undefined, payload: unknown): Promise<boolean> {
+  if (target === undefined || typeof target.send !== 'function') return false;
+  try {
+    await target.send(payload);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Post a notice in a channel and take it back after ten seconds.
+ *
+ * The bot did this for the case where a member's DMs are closed: the warning has to be seen by someone, and
+ * a channel line that stays is a public shaming rather than a warning.
+ */
+export async function sendAndRetract(channel: SendableLike | undefined, payload: unknown): Promise<boolean> {
+  if (channel === undefined || typeof channel.send !== 'function') return false;
+  try {
+    const sent = (await channel.send(payload)) as { delete?(): Promise<unknown> } | undefined;
+    if (sent !== undefined && typeof sent.delete === 'function') {
+      setTimeout(() => {
+        void Promise.resolve(sent.delete?.()).catch(() => undefined);
+      }, 10_000);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function addRole(member: MemberLike, roleId: string): Promise<boolean> {
+  if (typeof member.roles?.add !== 'function') return false;
+  try {
+    await member.roles.add(roleId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function removeRole(member: MemberLike, roleId: string): Promise<boolean> {
+  if (typeof member.roles?.remove !== 'function') return false;
+  try {
+    await member.roles.remove(roleId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Take a member out of voice.
+ *
+ * discord.js moved this from `edit({ voiceChannel })` to `voice.disconnect()`, and a module cannot know
+ * which client version is hosting it — so the documented call is tried first and the older one second.
+ */
+export async function disconnect(member: MemberLike): Promise<boolean> {
+  if (typeof member.voice?.disconnect === 'function') {
+    try {
+      await member.voice.disconnect();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  if (typeof member.edit === 'function') {
+    try {
+      await member.edit({ channel: null });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+/** The channel a guild configured for logs, if it still exists. */
+export function channelOf(guild: GuildLike | undefined, channelId: string | null): SendableLike | undefined {
+  if (guild === undefined || channelId === null) return undefined;
+  return guild.channels?.cache?.get?.(channelId);
+}
+
+/** A guild role, if it still exists — a deleted role is a mute that cannot be applied, not a crash. */
+export function roleExists(guild: GuildLike | undefined, roleId: string | null): boolean {
+  if (guild === undefined || roleId === null) return false;
+  return guild.roles?.cache?.get?.(roleId) !== undefined;
+}

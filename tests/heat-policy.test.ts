@@ -8,6 +8,17 @@ describe('heat weights', () => {
     expect(heatFor('softword', P)).toBe(5);
     expect(heatFor('badword', P)).toBe(10);
     expect(heatFor('banword', P)).toBe(20);
+    expect(heatFor('regex', P)).toBe(15);
+  });
+
+  test('a nickname is worth 2, as the Python bot charged — not 3', () => {
+    expect(heatFor('nickname', P)).toBe(2);
+    expect(P.nicknameHeat).toBe(2);
+  });
+
+  test('the weights match the bot’s constants', () => {
+    // HEAT_PER_SOFT_VIOLATION 5, _BAD 10, _BAN 20, _REGEX 15, _NICKNAME 2.
+    expect([P.softHeat, P.badHeat, P.banHeat, P.regexHeat, P.nicknameHeat]).toEqual([5, 10, 20, 15, 2]);
   });
 });
 
@@ -36,6 +47,9 @@ describe('decay', () => {
   test('never goes negative, and an idle member is at zero', () => {
     expect(decay(3, 36_000_000, P)).toBe(0);
     expect(decay(0, 3_600_000, P)).toBe(0);
+  });
+  test('a clock that went backwards does not add heat', () => {
+    expect(decay(50, -3_600_000, P)).toBe(50);
   });
 });
 
