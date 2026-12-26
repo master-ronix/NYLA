@@ -7,9 +7,11 @@ decays hourly, and a sustained pattern crosses a mute threshold.
 |---|---|
 | Tier | `marketplace` — opt-in, disabled by default, guild-scoped |
 | Package | `@quixotic_mnemonics/module-nyla` |
-| Intents | `MessageContent`, `GuildMembers` |
+| Intents | `MessageContent`, `GuildMembers`, `GuildVoiceStates` |
+| Events | `messageCreate`, `guildMemberUpdate`, `voiceStateUpdate` |
+| Commands | `/nyla-status`, `/nyla-reset`, `/nyla-wordlist`, `/nyla-config` |
 | Tables | `nyla_heat`, `nyla_words` — the module's own, and nothing else queries them |
-| Capability | `data.sql`, granted by the **deployment** (`MODULE_SQL_GRANTS`), never by the manifest |
+| Capability | `data.sql`, granted by the **deployment** (`MODULE_SQL_GRANTS=nyla`), never by the manifest |
 
 ## The hysteresis band is the point
 
@@ -23,6 +25,18 @@ Without that 40-point gap a member hovering at the line is muted and unmuted rep
 two API calls and two DMs. The band makes mute a **state with memory** rather than a comparison. This is
 the one design decision the original bot got exactly right, and it is preserved unchanged.
 
+## What it does
+
+| Trigger | What NYLA does |
+|---|---|
+| a message in a guild | checks the author's display name, then the content (spoilers scanned separately); deletes on a bad word, a ban word or a regex; charges heat per hit; warns the member; mutes above the threshold; logs it |
+| a nickname change | checks the new name; charges `nicknameHeat`; warns |
+| a member joining voice | disconnects a muted member, or one whose display name is flagged |
+| the next message after a decay | lifts the mute if heat has fallen to the unmute threshold |
+
+Weights, exactly as the Python bot had them: **soft 5 · bad 10 · ban 20 · regex 15 · nickname 2**; decay
+**5 per hour**; thresholds **50 / 10**.
+
 ## Detection
 
 Three evasions, all cheap to defeat:
@@ -33,18 +47,42 @@ Three evasions, all cheap to defeat:
    separators; and `badge` does not match `bad`, because a hit embedded in a longer alphanumeric run is
    refused.
 
+Soft and bad words match whole tokens with the suffix forms in `src/services/inflection.ts`
+(`bitches` → `bitch`), which stands in for the WordNet lemmatiser the Python bot imported — a module
+bundle cannot carry a WordNet corpus. Nicknames match whole tokens exactly, as the bot matched them.
+
 **Word lists ship empty, deliberately.** An operator seeds their own with `/nyla-wordlist`. A repository is
 not the place for a slur list: it is policy, it is jurisdiction-specific, and it belongs to the guild.
+Five tiers: `softword`, `badword`, `banword`, `whitelist`, `regex` — `/nyla-wordlist` toggles a word in or
+out of any of them.
+
+## Configuration
+
+`/nyla-config` with no option shows the guild's settings; with an option it writes that one key.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `muteRoleId` | `null` | the role a muted member is given; `null` means nobody is muted |
+| `logChannelId` | `null` | channel NYLA logs a violation to |
+| `logWebhookUrl` | `null` | webhook NYLA posts a violation to (used when no channel is set) |
+| `muteThreshold` / `unmuteThreshold` | `50` / `10` | the hysteresis band |
+| `softHeat` `badHeat` `banHeat` `regexHeat` `nicknameHeat` | `5 10 20 15 2` | what one violation is worth |
+| `decayPerHour` | `5` | heat lost per hour, applied on read |
+| `deleteOnBadWord` `deleteOnBanWord` `deleteOnRegex` | `true` | which tiers delete the message |
+| `warnMember` | `true` | whether the member is told |
 
 ## Prerequisites — outside this repository
 
-- **`MessageContent` and `GuildMembers` are privileged.** The host accepts a module-declared privileged
-  intent and warns at boot (`gateway-privileged-intents-requested`, `UR-20261128-251`), but each intent must
-  *also* be enabled for the application in the **Discord Developer Portal**. Without it the gateway closes
-  `4014` and NYLA receives no messages.
+- **`MessageContent`, `GuildMembers` and `GuildVoiceStates` are privileged / intent-gated.** The host
+  accepts a module-declared privileged intent and warns at boot (`gateway-privileged-intents-requested`,
+  `UR-20261128-251`), but `MessageContent` and `GuildMembers` must *also* be enabled for the application in
+  the **Discord Developer Portal**. Without them the gateway closes `4014` and NYLA receives no messages.
 - **`MODULE_SQL_GRANTS` must include `nyla`.** No tier grants `data.sql`; the deployment grants it per
-  module. Without the grant the module cannot reach its own tables — and a heat ledger in an evictable
-  cache would silently release every muted member.
+  module. Without the grant NYLA loads, answers its commands with the reason, and moderates nothing.
+- **The bot's role must sit above the mute role.** Discord refuses a role edit that is above the caller.
+- The framework's migrate entrypoint runs **core** migrations only — nothing in the host reads a module's
+  `migrations` array — so NYLA creates its own tables at `onLoad` with `CREATE TABLE IF NOT EXISTS`. The
+  migration file stays as the declared shape for the day the host runs module migrations.
 
 ## Why the heat lives in SQL and not the cache
 
@@ -54,12 +92,27 @@ holds `data.sql`.
 
 ## Verified
 
-- 26 assertions over the pure services executed and passing: tier weights, the hysteresis band at every
-  boundary, decay, lowest-tier-wins, look-alike folding, repeat collapse, and separator-consistent
-  obfuscation matching including the negative cases.
-- `manifest.json` parses.
+```
+npm run typecheck      # tsc --noEmit, exit 0
+npm test               # 75 assertions, 7 files, all passing
+npm run build          # dist/index.js, one file, the SDK inlined
+node vendor/check-module-contract.mjs manifest.json --tag v2.0.0
+```
 
-**Not verified here:** the SDK-facing surface (`index.ts`, commands, pages, repository) was **not**
-typechecked in this environment, because the host's workspace cannot install — `apps/main` depends on
-`@quixotic_mnemonics/module-dashboard@1.0.1`, which is not published. That surface mirrors BARD's, which
-was typechecked against the SDK. It needs a CI run with the real SDK to be proven.
+The suite covers: tier weights, the hysteresis band at every boundary, decay on read and its persistence,
+mute crossing, reset, the word-list toggle and its refusals, look-alike folding, repeat collapse,
+separator-consistent obfuscation matching including the negative cases, suffix inflection, spoiler
+handling, the full message flow against a fake Discord (delete / heat / warn / mute / DM-closed fallback),
+the nickname and voice paths, and the manifest against the SDK schema and the named exports the host reads.
+
+**Not verified here:** a live gateway. The tests drive the handlers with fake Discord objects typed
+structurally; nothing in this repository can prove the API accepts what they build.
+
+## Changelog
+
+- **2.0.0** — the moderation the Python bot did, ported to the framework's shape: event handlers that
+  actually exist (`messageCreate`, `guildMemberUpdate`, `voiceStateUpdate`), commands that read and write
+  instead of returning a fixed page, the database handle and config writer captured at `onLoad`, tables
+  created idempotently at load, `GuildVoiceStates` requested, `source.repository` declared so the release
+  watcher can see this repository.
+- 1.2.0 — the bundle is one file; the exports are named.
