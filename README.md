@@ -97,6 +97,30 @@ Components V2 message, not a rendered page: the renderer keeps the module banner
 drops only the band and the footer, so an ephemeral page comes back wearing the notice grammar *plus* a
 banner. `CommandPageData.message` is the sanctioned route for a private surface the module builds itself.
 
+## The AI reading — Sarvam
+
+Four Sarvam models, every one optional: with no key, nothing is called and NYLA behaves exactly as it did.
+
+| Model | When | What it gives |
+|---|---|---|
+| `gemma4` | a message the English word lists did not catch | a literal English rendering, then the same tier rules |
+| `sarvam-105b` | a `/Report` | the context around the reported message — the reported member's previous ten messages and the previous ten of the member they replied to — summarised, with a confidence |
+| `sarvam-vision-v1` | a reported image | the text inside it (Document AI parse) |
+| `saaras:v4` | a reported voice note | an English transcript, run through the word lists |
+
+**Why the translation.** The word lists are English, so a Turkish or Russian insult is invisible to them.
+The English scan runs first because it is free; only a message it did not catch goes to `gemma4`, which is
+asked for the LITERAL English — insult kept, meaning kept, nothing softened — and the same lists then run
+over the translation. A message already in English comes back unchanged and is not charged twice.
+
+**The key.** `MODULE_SECRET_NYLA_SARVAM_API_KEY` in the deployment, handed over as `core.Secrets`
+(UR-20261228-341) and read through `secret('SARVAM_API_KEY')`. A host that predates that capability falls
+back to `HARDCODED_SARVAM_API_KEY` in `src/lib/sarvam.ts` — a stopgap only, because a module repository is
+public. With neither, every call returns `undefined`.
+
+**Nothing here can fail a report.** Each call has a ceiling and returns `undefined` on error, timeout or no
+key; the card carries what it has. A confidence is the model's own, clamped to 0–1.
+
 ## What it does
 
 | Trigger | What NYLA does |
@@ -198,7 +222,7 @@ stale the moment a test is added.
 npm run typecheck      # tsc --noEmit, exit 0
 npm test               # the suite: every file passes
 npm run build          # dist/index.js, one file, the SDK inlined
-node vendor/check-module-contract.mjs manifest.json --tag v3.6.0
+node vendor/check-module-contract.mjs manifest.json --tag v3.7.0
 ```
 
 The suite covers: tier weights, the hysteresis band at every boundary, decay on read and its persistence,
@@ -212,6 +236,12 @@ structurally; nothing in this repository can prove the API accepts what they bui
 
 ## Changelog
 
+- **3.7.0** — the Sarvam AI reading. `gemma4` renders a message the English word lists did not catch into
+  English and the tier rules run over it; `sarvam-105b` summarises the conversation around a report (the
+  reported member's previous ten messages, and the previous ten of the member they replied to) with a
+  confidence; `sarvam-vision-v1` reads the text out of a reported image; `saaras:v4` transcribes a voice
+  note and the word lists run over the transcript. The key is the deployment secret
+  `MODULE_SECRET_NYLA_SARVAM_API_KEY` through `core.Secrets`, with a hardcoded stopgap.
 - **3.6.0** — `/Report`: a **message context-menu command** (Discord type 3) that forwards a reported message —
   its content, attachments and embed media — to the guild's review channel as a card with **Punish**,
   **Warn** and **Ignore**. Three new controls (`nyla:review:`, `nyla:revopen:`, `nyla:revsave:`), the
