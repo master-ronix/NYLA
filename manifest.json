@@ -1,6 +1,6 @@
 {
   "name": "nyla",
-  "version": "3.5.2",
+  "version": "3.6.0",
   "description": "Graduated moderation: heat accrues per violation, decays hourly, and quarantines at a threshold.",
   "tier": "marketplace",
   "devUsername": "master-ronix",
@@ -24,7 +24,8 @@
       "nyla_delete": "assets/emoji/nyla_delete.png",
       "nyla_prev": "assets/emoji/nyla_prev.png",
       "nyla_home": "assets/emoji/nyla_home.png",
-      "nyla_next": "assets/emoji/nyla_next.png"
+      "nyla_next": "assets/emoji/nyla_next.png",
+      "nyla_review": "assets/emoji/nyla_review.png"
     }
   },
   "marketplaceCategory": "security",
@@ -65,6 +66,12 @@
       "description": "Clear a member’s heat and lift their quarantine",
       "guildOnly": true,
       "ephemeral": true
+    },
+    {
+      "name": "Report",
+      "type": "message",
+      "guildOnly": true,
+      "ephemeral": true
     }
   ],
   "events": [
@@ -92,7 +99,10 @@
     "nyla:addopen:",
     "nyla:addsave:",
     "nyla:del:",
-    "nyla:page:"
+    "nyla:page:",
+    "nyla:revopen:",
+    "nyla:revsave:",
+    "nyla:review:"
   ],
   "migrations": [
     "001_nyla_heat"
@@ -115,7 +125,8 @@
     "deleteOnBadWord": true,
     "deleteOnBanWord": true,
     "deleteOnRegex": true,
-    "warnMember": true
+    "warnMember": true,
+    "reviewChannelId": null
   },
   "eventsCatalog": [],
   "render": {

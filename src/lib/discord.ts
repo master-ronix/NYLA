@@ -20,6 +20,10 @@ declare const setTimeout: (fn: () => void, ms: number) => unknown;
 
 export interface SendableLike {
   send?(payload: unknown): Promise<unknown>;
+  /** A channel's message cache — the one way a module reaches a message by id after the event. */
+  readonly messages?: {
+    fetch?(id: string): Promise<{ delete?(): Promise<unknown> } | undefined>;
+  };
 }
 
 export interface RoleCollectionLike {
@@ -31,6 +35,8 @@ export interface GuildLike {
   readonly id: string;
   readonly channels?: { readonly cache?: { get?(id: string): SendableLike | undefined } };
   readonly roles?: { readonly cache?: { get?(id: string): { readonly id: string } | undefined } };
+  /** The member cache — how a moderator's decision on a report reaches the member's roles. */
+  readonly members?: { readonly cache?: { get?(id: string): MemberLike | undefined } };
 }
 
 export interface MemberLike {
@@ -86,17 +92,44 @@ export function framed(
   surface: string,
   lines: readonly string[],
   accent: number,
-  options: { ephemeral?: boolean } = {},
+  options: { ephemeral?: boolean; actions?: readonly unknown[] } = {},
 ): ComponentsV2Message {
   const blocks = [
     createTitleBlock(surface, DEVELOPER),
     separator(),
     ...lines.filter((line) => line.trim() !== '').map((line) => textDisplay(line)),
+    // A card that carries CONTROLS puts them inside the same container, under the content — the
+    // action row is a component of the container like the text displays are.
+    ...((options.actions ?? []) as never[]),
   ];
   return buildComponentsV2(
-    [container(blocks, accent)],
+    [container(blocks as never, accent)],
     options.ephemeral === true ? { ephemeral: true } : {},
   );
+}
+
+/** A guild member by id, if the guild still holds them. */
+export function memberOf(guild: GuildLike | undefined, memberId: string): MemberLike | undefined {
+  if (guild === undefined) return undefined;
+  return guild.members?.cache?.get?.(memberId);
+}
+
+/** Delete a message by id in a channel the guild still holds. */
+export async function deleteMessageById(
+  guild: GuildLike | undefined,
+  channelId: string,
+  messageId: string,
+): Promise<boolean> {
+  const channel = channelOf(guild, channelId);
+  if (channel?.messages?.fetch === undefined) return false;
+  try {
+    const message = await channel.messages.fetch(messageId);
+    if (message === undefined || typeof message.delete !== 'function') return false;
+    await message.delete();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** A Components V2 notice — the only shape a module may put on the wire (ADR-001, the embed ban). */

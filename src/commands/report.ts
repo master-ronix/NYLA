@@ -1,0 +1,234 @@
+/**
+ * `/Report` — the message context-menu command.
+ *
+ * It is Discord's MESSAGE application command (type 3): a member right-clicks (or long-presses) a message,
+ * opens Apps and picks **Report**. The interaction carries the message itself (`targetMessage`), so the
+ * command can read its content, its author, its attachments and its embeds without fetching anything.
+ *
+ * NYLA forwards that message to the guild's **review channel** as a card carrying the Punish / Warn /
+ * Ignore controls. The reporter gets a private answer and never sees the review channel.
+ *
+ * The declaration carries `type: 'message'`, a field the pinned SDK (0.1.0) predates — the host reads it
+ * and builds a `{ name, type: 3 }` payload from it (no description, no options; Discord refuses both on a
+ * context-menu command). The cast is the same one the manifest's `source` field needed.
+ */
+import {
+  actionRow,
+  button,
+  defineCommand,
+  type CommandContext,
+  type CommandDeclaration,
+  type CommandPageData,
+  type ComponentsV2Message,
+} from '@quixotic_mnemonics/swastik';
+import { channelOf, framed, notice, sendDirect } from '../lib/discord.js';
+import { settingsFor } from '../lib/runtime.js';
+import { guildIdOf, userIdOf, type CommandInteractionLike } from './interaction.js';
+
+/** Discord's red — an incident, as on a violation card. */
+const ACCENT_REPORT = 0xed4245;
+
+/** The discord.js Message a MESSAGE context-menu command was invoked on, read structurally. */
+export interface ReportedMessage {
+  readonly id?: string;
+  readonly content?: string;
+  readonly url?: string;
+  readonly channelId?: string;
+  readonly author?: { readonly id?: string; readonly username?: string; readonly bot?: boolean };
+  readonly attachments?: unknown;
+  readonly embeds?: readonly ReportedEmbed[];
+}
+
+export interface ReportedEmbed {
+  readonly url?: string;
+  readonly title?: string;
+  readonly image?: { readonly url?: string };
+  readonly video?: { readonly url?: string };
+  readonly thumbnail?: { readonly url?: string };
+}
+
+export interface ReportedAttachment {
+  readonly url?: string;
+  readonly name?: string;
+  readonly contentType?: string | null;
+}
+
+/** A discord.js Collection is a Map with `values()`; an array is an array. Read either. */
+function items<T>(collection: unknown): T[] {
+  if (collection === null || collection === undefined) return [];
+  if (Array.isArray(collection)) return collection as T[];
+  const values = (collection as { values?: () => Iterable<T> }).values;
+  if (typeof values === 'function') {
+    try {
+      return [...values.call(collection)];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+/** One line of a card: never lets a fence inside the content break the code block around it. */
+function clip(text: string, max: number): string {
+  const flat = text.replace(/```/g, "'''").replace(/\r?\n/g, ' ');
+  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
+}
+
+/**
+ * Every piece of media a reported message carries — its attachments (images, gifs, video, files) and the
+ * media an embed points at. Each one is a link a moderator can open; the URLs are Discord's own.
+ */
+export function mediaOf(message: ReportedMessage): string[] {
+  const out: string[] = [];
+  for (const attachment of items<ReportedAttachment>(message.attachments)) {
+    const url = attachment.url;
+    if (typeof url !== 'string' || url === '') continue;
+    const kind = (attachment.contentType ?? '').split('/')[0];
+    const name = (attachment.name ?? 'file').replace(/[[\]]/g, '');
+    out.push(`[${name}](${url})${kind === '' ? '' : ` · ${kind}`}`);
+  }
+  for (const embed of message.embeds ?? []) {
+    for (const url of [embed.image?.url, embed.video?.url, embed.thumbnail?.url]) {
+      if (typeof url === 'string' && url !== '') out.push(`[embed media](${url})`);
+    }
+  }
+  return out;
+}
+
+/** The three controls a review card carries, in the order a moderator reads them. */
+export const REVIEW_ACTIONS = [
+  { key: 'p', label: 'Punish', style: 4 },
+  { key: 'w', label: 'Warn', style: 2 },
+  { key: 'i', label: 'Ignore', style: 2 },
+] as const;
+
+/**
+ * A review control's customId: `nyla:review:<reporter>:<action>:<author>:<message>:<channel>`.
+ *
+ * `params[0]` is the REPORTER, the module's convention for the first segment — not the member who will
+ * press the control, because the card sits in a review channel for any administrator. That is why the
+ * handler declares `invokerBound: false`: §20.2 runs the invoker re-check only for a control whose id
+ * encodes a binding, and §20.3 makes the handler's own `permissions.rbac` the gate.
+ */
+export function reviewCustomId(
+  reporterId: string,
+  action: string,
+  authorId: string,
+  messageId: string,
+  channelId: string,
+): string {
+  return `nyla:review:${reporterId}:${action}:${authorId}:${messageId}:${channelId}`;
+}
+
+/**
+ * The card the review channel receives.
+ *
+ * It is the standard grammar — the identity band, NYLA's accent, the rule — because a review channel is a
+ * public surface of this module, not a private notice. The controls sit inside the same container, under
+ * the content.
+ */
+export function reportCard(
+  message: ReportedMessage,
+  reporterId: string,
+): ComponentsV2Message {
+  const authorId = message.author?.id ?? '';
+  const channelId = message.channelId ?? '';
+  const messageId = message.id ?? '';
+
+  const lines: string[] = [
+    `**Reported message** · <@${authorId}>${channelId === '' ? '' : `  ·  <#${channelId}>`}`,
+    `**Reported by** · <@${reporterId}>`,
+  ];
+
+  const content = (message.content ?? '').trim();
+  if (content !== '') {
+    lines.push(`**Content**\n\`\`\`\n${clip(content, 300)}\n\`\`\``);
+  }
+
+  const media = mediaOf(message);
+  if (media.length > 0) {
+    lines.push(`**Media** · ${media.length}\n${media.slice(0, 10).map((m) => `• ${m}`).join('\n')}`);
+  }
+
+  if (message.url !== undefined) lines.push(`-# [jump to the message](${message.url})`);
+
+  const controls = actionRow(
+    REVIEW_ACTIONS.map((action) =>
+      button(
+        reviewCustomId(reporterId, action.key, authorId, messageId, channelId),
+        action.label,
+        action.style,
+      ),
+    ),
+  );
+
+  return framed('Nyla', lines, ACCENT_REPORT, { actions: [controls] });
+}
+
+/** The interaction a MESSAGE context-menu command receives: the message it was invoked on, and the guild. */
+export interface ReportInteraction extends CommandInteractionLike {
+  readonly targetMessage?: ReportedMessage;
+  readonly guild?: unknown;
+}
+
+const say = (lines: readonly string[]): CommandPageData => ({
+  page: 'report',
+  data: {},
+  message: notice(lines, undefined, { ephemeral: true }),
+});
+
+const execute = async (
+  rawInteraction: unknown,
+  context: CommandContext,
+): Promise<CommandPageData> => {
+    const interaction = rawInteraction as unknown as ReportInteraction;
+    const guildId = guildIdOf(interaction) ?? context.identity.guildId ?? null;
+    const reporterId = userIdOf(interaction);
+    if (guildId === null) return say(['**NYLA works in a guild only.**']);
+
+    const target = interaction.targetMessage;
+    if (target === undefined || target === null) {
+      return say(['**NYLA could not read that message.**', '-# Try again, or report it from the channel.']);
+    }
+    const authorId = target.author?.id ?? '';
+    if (authorId === '') return say(['**NYLA could not read that message’s author.**']);
+    if (target.author?.bot === true) return say(['**That message is a bot’s — it cannot be reported.**']);
+
+    const settings = await settingsFor(guildId, context.config);
+    const reviewChannelId = settings.reviewChannelId;
+    if (reviewChannelId === null) {
+      return say([
+        '**No review channel is set.**',
+        '-# An administrator sets one in `/wordguard` → Review channel.',
+      ]);
+    }
+    const channel = channelOf(interaction.guild as never, reviewChannelId);
+    if (channel === undefined) {
+      return say([
+        '**The review channel is gone.**',
+        `-# <#${reviewChannelId}> no longer exists — an administrator sets another in \`/wordguard\`.`,
+      ]);
+    }
+
+    const delivered = await sendDirect(channel, reportCard(target, reporterId));
+    if (!delivered) {
+      return say([
+        '**NYLA could not post to the review channel.**',
+        `-# Check that NYLA can see and write in <#${reviewChannelId}>.`,
+      ]);
+    }
+  return say([
+    `**Report sent** · <#${reviewChannelId}>`,
+    '-# A moderator will review it.',
+  ]);
+};
+
+export const reportCommand = defineCommand({
+  name: 'Report',
+  type: 'message',
+  pages: ['report'],
+  guildOnly: true,
+  ephemeral: true,
+  permissions: { rbac: 'MEMBER' },
+  execute,
+} as unknown as CommandDeclaration);

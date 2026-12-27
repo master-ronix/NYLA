@@ -6,6 +6,13 @@
  * anything it cannot accept, so the handler answers with a sentence instead of storing a wrong value.
  */
 
+/** `<#123456789012345678>` or `123456789012345678` — a channel id, however it was pasted. */
+export function parseChannelId(raw: string | undefined): string | null {
+  if (raw === undefined) return null;
+  const match = raw.trim().match(/^(?:<#)?(\d{15,25})>?$/);
+  return match?.[1] ?? null;
+}
+
 /** `<@&123456789012345678>`, `123456789012345678` or `&123…` — a role id, however it was pasted. */
 export function parseRoleId(raw: string | undefined): string | null {
   if (raw === undefined) return null;

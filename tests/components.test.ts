@@ -98,12 +98,13 @@ const words = (tier: string): string[] =>
 describe('a control that opens a modal', () => {
   const openers = nylaComponents.filter((c) => c.customIdPrefix.endsWith('open:'));
 
-  test('there is one for each of the four settings and each of the three lists', () => {
+  test('there is one for each of the five settings and each of the three lists', () => {
     expect(openers.map((c) => c.customIdPrefix).sort()).toEqual([
       'nyla:addopen:',
       'nyla:coolopen:',
       'nyla:hookopen:',
       'nyla:limitopen:',
+      'nyla:revopen:',
       'nyla:roleopen:',
     ]);
   });
@@ -159,9 +160,25 @@ describe('the quarantine role form', () => {
     };
     const row = modal.components[0];
     expect(row?.type).toBe(18);
-    expect(row?.component?.type).toBe(8);
+    // ROLE SELECT is Discord type 6. This was 8 — CHANNEL SELECT — so the quarantine-role form listed
+    // channels and saved a channel id as the role id.
+    expect(row?.component?.type).toBe(6);
     expect(row?.component?.custom_id).toBe('role');
     expect(row?.component?.max_values).toBe(1);
+  });
+
+  test('the review channel form offers a channel dropdown (type 8) and saves it', async () => {
+    const modal = (await call('nyla:revopen:', [INV])) as {
+      components: Array<{ type: number; component?: { type: number; custom_id: string } }>;
+    };
+    const row = modal.components[0];
+    expect(row?.type).toBe(18);
+    expect(row?.component?.type).toBe(8);
+    expect(row?.component?.custom_id).toBe('channel');
+    await call('nyla:revsave:', [INV], { channel: '<#123456789012345678>' });
+    expect(config['reviewChannelId']).toBe('123456789012345678');
+    const refused = await call('nyla:revsave:', [INV], { channel: 'not a channel' });
+    expect(text(refused)).toContain('not a channel id');
   });
 
   test('the picked role id arrives in fields.role and is saved', async () => {

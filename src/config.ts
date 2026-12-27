@@ -24,6 +24,12 @@ export interface NylaSettings {
   /** Where a violation is logged: a channel, a webhook, both, or neither. */
   readonly logChannelId: string | null;
   readonly logWebhookUrl: string | null;
+  /**
+   * The REVIEW channel: where `/Report` forwards a message a member reported, with the Punish / Warn /
+   * Ignore controls on the card. `null` means reporting is off — the command says so rather than posting
+   * nowhere.
+   */
+  readonly reviewChannelId: string | null;
   /** Which tiers delete the offending message. */
   readonly deleteOnBadWord: boolean;
   readonly deleteOnBanWord: boolean;
@@ -44,6 +50,7 @@ export const DEFAULT_SETTINGS: NylaSettings = {
   muteRoleId: null,
   logChannelId: null,
   logWebhookUrl: null,
+  reviewChannelId: null,
   deleteOnBadWord: true,
   deleteOnBanWord: true,
   deleteOnRegex: true,
@@ -86,6 +93,7 @@ export function parseSettings(config: Readonly<Record<string, unknown>> | undefi
     muteRoleId: stringOrNull(source['muteRoleId']),
     logChannelId: stringOrNull(source['logChannelId']),
     logWebhookUrl: stringOrNull(source['logWebhookUrl']),
+    reviewChannelId: stringOrNull(source['reviewChannelId']),
     deleteOnBadWord: booleanOr(source['deleteOnBadWord'], DEFAULT_SETTINGS.deleteOnBadWord),
     deleteOnBanWord: booleanOr(source['deleteOnBanWord'], DEFAULT_SETTINGS.deleteOnBanWord),
     deleteOnRegex: booleanOr(source['deleteOnRegex'], DEFAULT_SETTINGS.deleteOnRegex),

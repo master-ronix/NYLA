@@ -77,6 +77,7 @@ export function wordguardBlocks(
   settings: {
     readonly muteRoleId: string | null;
     readonly logWebhookUrl: string | null;
+    readonly reviewChannelId: string | null;
     readonly muteThreshold: number;
     readonly unmuteThreshold: number;
     readonly decayPerHour: number;
@@ -98,6 +99,13 @@ export function wordguardBlocks(
       kind: 'section',
       content: `**Log webhook** · ${settings.logWebhookUrl === null ? 'not set' : 'set'}`,
       accessory: button({ customId: `nyla:hookopen:${inv}:`, style: 2, emojiName: 'nyla_webhook' }),
+    },
+    {
+      kind: 'section',
+      content: `**Review channel** · ${
+        settings.reviewChannelId === null ? 'not set' : `<#${settings.reviewChannelId}>`
+      }`,
+      accessory: button({ customId: `nyla:revopen:${inv}:`, style: 2, emojiName: 'nyla_review' }),
     },
     {
       kind: 'section',

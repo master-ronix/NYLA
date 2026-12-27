@@ -68,6 +68,12 @@ def glyph_hourglass(d):
     line(d, [(0.24, 0.84), (0.76, 0.84)])
 
 
+def glyph_flag(d):
+    # A report flag: the pole, and a pennant hanging off its top.
+    line(d, [(0.32, 0.18), (0.32, 0.82)])
+    polyline(d, [(0.32, 0.22), (0.72, 0.34), (0.32, 0.50)])
+
+
 def glyph_check(d):
     line(d, [(0.26, 0.52), (0.43, 0.69), (0.74, 0.32)])
 
@@ -138,6 +144,7 @@ BADGES = {
     'nyla_webhook':   ((0x4a, 0x8d, 0xff), (0x1d, 0x4e, 0xd8), glyph_plane),
     'nyla_threshold': ((0xff, 0xb0, 0x2e), (0xe0, 0x7a, 0x00), glyph_gauge),
     'nyla_cooldown':  ((0x2c, 0xc4, 0xc0), (0x0b, 0x8a, 0x8a), glyph_hourglass),
+    'nyla_review':    ((0xed, 0x42, 0x45), (0xa8, 0x1f, 0x22), glyph_flag),
 }
 
 MONO = {

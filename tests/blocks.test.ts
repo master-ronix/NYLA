@@ -19,6 +19,7 @@ const INV = '1174286711497429046';
 const SETTINGS = {
   muteRoleId: '123456789012345678',
   logWebhookUrl: null,
+  reviewChannelId: null,
   muteThreshold: 50,
   unmuteThreshold: 10,
   decayPerHour: 5,
@@ -31,15 +32,23 @@ const sections = (blocks: readonly RenderBlock[]) =>
 describe('the wordguard panel', () => {
   const blocks = wordguardBlocks(SETTINGS, { invokerId: INV });
 
-  test('carries exactly the five controls', () => {
-    expect(sections(blocks)).toHaveLength(5);
+  test('carries exactly the six controls', () => {
+    expect(sections(blocks)).toHaveLength(6);
     expect(sections(blocks).map((s) => s.accessory.customId)).toEqual([
       `nyla:roleopen:${INV}:`,
       `nyla:hookopen:${INV}:`,
+      `nyla:revopen:${INV}:`,
       `nyla:limitopen:${INV}:`,
       `nyla:coolopen:${INV}:`,
       `nyla:warn:${INV}:`,
     ]);
+  });
+
+  test('the review channel row shows the channel it is set to, or that none is', () => {
+    expect(sections(blocks)[2]?.content).toContain('Review channel');
+    expect(sections(blocks)[2]?.content).toContain('not set');
+    const set = wordguardBlocks({ ...SETTINGS, reviewChannelId: '123456789012345678' }, { invokerId: INV });
+    expect(sections(set)[2]?.content).toContain('<#123456789012345678>');
   });
 
   test('every control is icon-only with a declared emoji, and carries the invoker', () => {
@@ -62,10 +71,10 @@ describe('the wordguard panel', () => {
   });
 
   test('the toggle shows its state in the icon and the colour', () => {
-    const on = sections(blocks)[4]?.accessory;
+    const on = sections(blocks)[5]?.accessory;
     expect(on?.emojiName).toBe('nyla_toggle_on');
     expect(on?.style).toBe(3);
-    const off = sections(wordguardBlocks({ ...SETTINGS, warnMember: false }, { invokerId: INV }))[4]
+    const off = sections(wordguardBlocks({ ...SETTINGS, warnMember: false }, { invokerId: INV }))[5]
       ?.accessory;
     expect(off?.emojiName).toBe('nyla_toggle_off');
     expect(off?.style).toBe(4);

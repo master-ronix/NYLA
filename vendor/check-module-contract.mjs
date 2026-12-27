@@ -171,18 +171,53 @@ if (!VISIBILITY.has(manifest.visibility)) {
 } else ok(`visibility "${manifest.visibility}"`);
 
 // ── commands ────────────────────────────────────────────────────────────────
+//
+// A command entry is a CHAT-INPUT command (the default) or one of Discord's two context menus —
+// `user` (the Apps entry on a right-clicked member) or `message` (the same on a message). The rules
+// differ by type because Discord's do: a chat-input name is lowercase-kebab and carries a description;
+// a context-menu name is shown as typed ("Report") and carries NO description and NO options.
+const COMMAND_TYPES = new Set(['chat', 'user', 'message']);
+const CONTEXT_NAME_RE = /^[^\r\n]{1,32}$/;
 const commands = Array.isArray(manifest.commands) ? manifest.commands : [];
 const seen = new Set();
 for (const command of commands) {
   const commandName = typeof command?.name === 'string' ? command.name : '';
-  if (commandName === '') bad('commands', 'a command entry has no name');
-  else if (!NAME_RE.test(commandName)) bad('commands', `"${commandName}" is not lowercase-kebab`);
-  else if (seen.has(commandName)) bad('commands', `"${commandName}" is declared twice`);
-  else seen.add(commandName);
+  const commandType = typeof command?.type === 'string' ? command.type : 'chat';
+  if (!COMMAND_TYPES.has(commandType)) {
+    bad('commands', `"${commandName}" declares type "${commandType}", not one of chat, user, message`);
+    continue;
+  }
+  if (commandName === '') {
+    bad('commands', 'a command entry has no name');
+    continue;
+  }
+  if (commandType === 'chat' && !NAME_RE.test(commandName)) {
+    bad('commands', `"${commandName}" is not lowercase-kebab`);
+    continue;
+  }
+  if (commandType !== 'chat' && !CONTEXT_NAME_RE.test(commandName)) {
+    bad('commands', `"${commandName}" is not a 1-32 character context-menu name`);
+    continue;
+  }
+  // Discord keeps a context-menu name in a namespace of its own, so /report and a message command
+  // "Report" are two commands — the key is the type AND the name, as it is in the host's registry.
+  const key = `${commandType}:${commandName}`;
+  if (seen.has(key)) bad('commands', `"${commandName}" (${commandType}) is declared twice`);
+  else seen.add(key);
+  if (commandType !== 'chat' && command.description !== undefined) {
+    bad('commands', `"${commandName}" is a ${commandType} context-menu command — Discord accepts no description on it`);
+  }
+  if (commandType !== 'chat' && Array.isArray(command.options) && command.options.length > 0) {
+    bad('commands', `"${commandName}" is a ${commandType} context-menu command — Discord accepts no options on it`);
+  }
 }
 if (commands.length === 0) ok('commands: none declared — a module may be events or services only');
 else if (failures.every((f) => !f.startsWith('commands'))) {
-  ok(`${commands.length} command(s), all uniquely named: ${[...seen].join(', ')}`);
+  ok(
+    `${commands.length} command(s), all uniquely named: ${[...seen]
+      .map((key) => (key.startsWith('chat:') ? key.slice(5) : key))
+      .join(', ')}`,
+  );
 }
 
 // ── the packed layout ───────────────────────────────────────────────────────

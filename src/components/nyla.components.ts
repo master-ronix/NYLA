@@ -18,9 +18,17 @@
  */
 import { textInputModal, type ModalPayload } from '@quixotic_mnemonics/swastik';
 import { readDeletePayload, tierBlocks, tierByCode, tierOf, wordguardBlocks, type RenderBlock } from '../wordguard/blocks.js';
-import { parseInteger, parseRoleId, parseWebhookUrl, parseWord } from '../wordguard/inputs.js';
-import { configSurface, heatStore, settingsFor } from '../lib/runtime.js';
+import { parseChannelId, parseInteger, parseRoleId, parseWebhookUrl, parseWord } from '../wordguard/inputs.js';
+import { configSurface, heatStore, serviceFor, settingsFor } from '../lib/runtime.js';
 import { auditCard } from '../services/moderation.js';
+import {
+  addRole,
+  deleteMessageById,
+  framed,
+  memberOf,
+  sendDirect,
+  type GuildLike,
+} from '../lib/discord.js';
 import type { NylaSettings } from '../config.js';
 
 export interface NylaInvocation {
@@ -29,6 +37,10 @@ export interface NylaInvocation {
   readonly invokerId?: string;
   readonly guildId?: string;
   readonly fields?: Readonly<Record<string, string>>;
+  /** The member who PRESSED the control — not the member the control is bound to (see `invokerBound`). */
+  readonly userId?: string;
+  /** The guild the press happened in — a review decision adds a role or deletes a message through it. */
+  readonly guild?: unknown;
 }
 
 export interface NylaComponentHandler {
@@ -36,6 +48,12 @@ export interface NylaComponentHandler {
   readonly ack?: 'update' | 'ephemeral' | 'none';
   readonly permissions?: { readonly rbac?: 'RESTRICTED' | 'MEMBER' | 'HELPER' | 'MOD' | 'ADMIN' | 'OWNER' };
   readonly deniedReason?: string;
+  /**
+   * False for a SHARED control: one card any administrator may act on (the review card), whose customId
+   * names the reporter rather than the presser. The host's invoker re-check runs only for a control that
+   * encodes an invoker binding (§20.2), and this handler's own `permissions.rbac` is then the gate (§20.3).
+   */
+  readonly invokerBound?: boolean;
   readonly build: (invocation: NylaInvocation) => Promise<unknown>;
 }
 
@@ -120,9 +138,34 @@ function roleSelectModal(customId: string): ModalPayload {
         label: 'Quarantine role',
         description: 'The role NYLA gives a member whose heat crosses the threshold',
         component: {
-          type: 8,
+          // ROLE SELECT is Discord type 6 (CHANNEL SELECT is 8). This was 8 — a channel dropdown — so
+          // the quarantine role form listed channels and saved a channel id as the role id.
+          type: 6,
           custom_id: 'role',
           placeholder: 'Pick a role',
+          required: true,
+          min_values: 1,
+          max_values: 1,
+        },
+      } as unknown as ModalPayload['components'][number],
+    ],
+  };
+}
+
+/** The review channel form: a channel dropdown, in the same LABEL row the role form uses. */
+function channelSelectModal(customId: string): ModalPayload {
+  return {
+    custom_id: customId,
+    title: 'Review channel',
+    components: [
+      {
+        type: 18,
+        label: 'Review channel',
+        description: 'Where /Report forwards a reported message, with the Punish / Warn / Ignore controls',
+        component: {
+          type: 8,
+          custom_id: 'channel',
+          placeholder: 'Pick a channel',
           required: true,
           min_values: 1,
           max_values: 1,
@@ -414,6 +457,135 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       const page = Number(inv.params[2] ?? '0');
       if (guildId === '') return notice('NYLA works in a guild only.');
       return await tierPanel(guildId, tierId, Number.isFinite(page) ? page : 0, invoker);
+    },
+  },
+  // ── the review channel ────────────────────────────────────────────────────
+  {
+    customIdPrefix: 'nyla:revsave:',
+    ack: 'update',
+    permissions: ADMIN,
+    deniedReason: DENIED,
+    build: async (inv) => {
+      const guildId = inv.guildId ?? '';
+      const invoker = invokerOf(inv);
+      if (guildId === '') return notice('NYLA works in a guild only.');
+      const channelId = parseChannelId(inv.fields?.['channel']);
+      if (channelId === null) {
+        return await wordguard(guildId, invoker, 'That is not a channel id.');
+      }
+      const failure = await writePatch(guildId, { reviewChannelId: channelId });
+      if (failure !== null) return await wordguard(guildId, invoker, failure);
+      await audit(guildId, 'NYLA · review channel', [
+        `**Channel** · <#${channelId}>`,
+        `-# by <@${invoker}>`,
+      ]);
+      return await wordguard(guildId, invoker);
+    },
+  },
+  {
+    customIdPrefix: 'nyla:revopen:',
+    ack: 'none',
+    permissions: ADMIN,
+    deniedReason: DENIED,
+    build: async (inv) => channelSelectModal(`nyla:revsave:${invokerOf(inv)}:`),
+  },
+
+  // ── the review card's three decisions ─────────────────────────────────────
+  {
+    // A SHARED control: the card sits in the review channel for ANY administrator, and its customId
+    // names the reporter rather than the presser. `invokerBound: false` is what lets a moderator press
+    // it (§20.2); this handler's ADMIN gate above is the authorization re-check §20.3 asks for.
+    customIdPrefix: 'nyla:review:',
+    ack: 'update',
+    invokerBound: false,
+    permissions: ADMIN,
+    deniedReason: 'Only an administrator can act on a report.',
+    build: async (inv) => {
+      const guildId = inv.guildId ?? '';
+      const presser = inv.userId ?? '';
+      const action = inv.params[1] ?? '';
+      const targetId = inv.params[2] ?? '';
+      const messageId = inv.params[3] ?? '';
+      const channelId = inv.params[4] ?? '';
+      if (guildId === '') return notice('NYLA works in a guild only.');
+      if (presser === '') return notice('NYLA could not tell who pressed that control.');
+      if (targetId === '') return notice('That control names no member.');
+
+      const settings = await settingsOf(guildId);
+      const service = serviceFor(settings);
+      if (service === undefined) return blocks([{ kind: 'text', content: `**${NO_STORE}**` }]);
+      const guild = inv.guild as GuildLike | undefined;
+      const closed = (title: string, lines: readonly string[]) =>
+        blocks([
+          { kind: 'text', content: `**${title}** · <@${targetId}>` },
+          ...lines.map((line) => ({ kind: 'text', content: line })),
+          { kind: 'text', content: `-# by <@${presser}>` },
+        ]);
+
+      if (action === 'i') {
+        await audit(guildId, 'NYLA · report ignored', [
+          `**Author** · <@${targetId}>`,
+          `-# by <@${presser}>`,
+        ]);
+        return closed('Report ignored', ['-# No action was taken.']);
+      }
+
+      if (action === 'w') {
+        // A moderator's warning: the soft weight, and the member is told — the same DM the automatic
+        // warning sends, with the channel notice as the fallback when their inbox is closed.
+        const recorded = await service.record(guildId, targetId, ['softword']);
+        const member = memberOf(guild, targetId);
+        const delivered = await sendDirect(
+          member?.user ?? member,
+          framed(
+            'Nyla',
+            [
+              '**NYLA — you have been warned.**',
+              'A moderator reviewed a message you sent and warned you about it.',
+              `Heat: ${recorded.standing.heat} · Violations: ${recorded.standing.violations}`,
+            ],
+            0xed4245,
+          ),
+        );
+        await audit(guildId, 'NYLA · report warned', [
+          `**Author** · <@${targetId}>`,
+          `**Heat** · ${recorded.standing.heat}  ·  violations ${recorded.standing.violations}`,
+          `-# by <@${presser}>`,
+        ]);
+        return closed('Report · warned', [
+          `-# Heat **${recorded.standing.heat}** · violations ${recorded.standing.violations}`,
+          `-# ${delivered ? 'The member was told privately.' : 'The member could not be reached — their DMs are closed.'}`,
+        ]);
+      }
+
+      if (action === 'p') {
+        // Punish: the ban weight (a moderator-confirmed violation at the heaviest tier), the message
+        // deleted where it still exists, and the quarantine role applied when the band now says mute.
+        const recorded = await service.record(guildId, targetId, ['banword']);
+        const deleted = await deleteMessageById(guild, channelId, messageId);
+        let quarantined = false;
+        if (recorded.decision === 'mute' && settings.muteRoleId !== null) {
+          const member = memberOf(guild, targetId);
+          if (member !== undefined) quarantined = await addRole(member, settings.muteRoleId);
+        }
+        await audit(guildId, 'NYLA · report punished', [
+          `**Author** · <@${targetId}>`,
+          `**Heat** · ${recorded.standing.heat}  ·  violations ${recorded.standing.violations}`,
+          `**Actions** · ${[deleted ? 'message deleted' : 'message kept', ...(quarantined ? ['quarantined'] : [])].join('  ·  ')}`,
+          `-# by <@${presser}>`,
+        ]);
+        return closed('Report · punished', [
+          `-# Heat **${recorded.standing.heat}** · violations ${recorded.standing.violations}`,
+          `-# ${deleted ? 'The message was deleted.' : 'The message was already gone.'}`,
+          ...(quarantined
+            ? [`-# Quarantine role <@&${settings.muteRoleId}> applied.`]
+            : recorded.decision === 'mute'
+              ? ['-# The member could not be quarantined — check NYLA’s role position, or that a quarantine role is set.']
+              : [`-# Heat is ${recorded.standing.heat} — below the mute threshold, so no quarantine role was applied.`]),
+        ]);
+      }
+
+      return notice('That control names no report action.');
     },
   },
 ];

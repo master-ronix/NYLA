@@ -3,14 +3,22 @@ import { moduleManifestSchema } from '@quixotic_mnemonics/swastik';
 import { commands, components, events, manifest, pages } from '../src/index.js';
 
 /**
- * The pinned SDK (`@quixotic_mnemonics/swastik@0.1.0` on npm, published 2026-11-26) predates two fields
- * the host's own schema carries: `source` (UR-20261223-318, which the release watcher reads) and the tier
- * co-constraint refinement (UR-20261215-282). The host parses a manifest with ITS copy of the schema, so
- * the manifest here is validated against the SDK's copy minus the field that copy does not know, and the
- * field itself is asserted on its own below.
+ * The pinned SDK (`@quixotic_mnemonics/swastik@0.1.0` on npm, published 2026-11-26) predates three things
+ * the host's own schema carries: `source` (UR-20261223-318, which the release watcher reads), the tier
+ * co-constraint refinement (UR-20261215-282), and the application-command `type` on a command entry —
+ * which is also what lets a context-menu command carry no description (Discord refuses one on it). The
+ * host parses a manifest with ITS copy of the schema, so the manifest here is validated against the SDK's
+ * copy minus what that copy does not know, and each of those fields is asserted on its own below.
  */
 const sdkKnown: Record<string, unknown> = { ...(manifest as unknown as Record<string, unknown>) };
 delete sdkKnown['source'];
+sdkKnown['commands'] = (manifest.commands as unknown as Array<Record<string, unknown>>).map(
+  (command) => {
+    const { type, ...rest } = command;
+    // SDK 0.1.0 requires a description on every command; the host's schema requires it only on `chat`.
+    return type === 'message' ? { ...rest, description: 'Report a message' } : rest;
+  },
+);
 
 describe('the manifest', () => {
   test('validates against the shared SDK schema', () => {
@@ -47,7 +55,14 @@ describe('the named exports the host reads', () => {
     const declared = manifest.commands.map((c) => c.name).sort();
     const exported = commands.map((c) => c.name).sort();
     expect(exported).toEqual(declared);
-    expect(exported).toEqual(['badword', 'banword', 'pardon', 'softword', 'wordguard']);
+    expect(exported).toEqual([
+      'Report',
+      'badword',
+      'banword',
+      'pardon',
+      'softword',
+      'wordguard',
+    ]);
     expect(new Set(exported).size).toBe(exported.length);
   });
 
@@ -107,10 +122,23 @@ describe('the command contract with the host', () => {
     for (const command of commands) expect(command.requiresDefer).toBeUndefined();
   });
 
-  test('the panels are public so the renderer can frame them at density D; the pardon is private', () => {
+  test('the panels are public so the renderer can frame them at density D; the pardon and the report are private', () => {
+    const PRIVATE = new Set(['pardon', 'Report']);
     for (const command of commands) {
       expect(command.guildOnly).toBe(true);
-      expect(command.ephemeral).toBe(command.name === 'pardon');
+      expect(command.ephemeral).toBe(PRIVATE.has(command.name));
     }
+  });
+
+  test('Report is a MESSAGE context-menu command: type message, no description, no options', () => {
+    const report = commands.find((c) => c.name === 'Report');
+    expect(report?.type).toBe('message');
+    expect(report?.description).toBeUndefined();
+    expect(report?.options).toBeUndefined();
+    const declared = manifest.commands.find((c) => c.name === 'Report') as
+      | { type?: string; description?: string }
+      | undefined;
+    expect(declared?.type).toBe('message');
+    expect(declared?.description).toBeUndefined();
   });
 });

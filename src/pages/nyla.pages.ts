@@ -86,3 +86,19 @@ export const pardonPage = definePage({
       'D',
     ),
 });
+
+/** `/Report` answers privately, so its page carries no density either. */
+export const reportPage = definePage({
+  id: 'report',
+  render: async () =>
+    body(
+      [
+        { kind: 'text', content: '**Report**' },
+        {
+          kind: 'text',
+          content: '-# Right-click a message → Apps → Report forwards it to this server’s review channel.',
+        },
+      ],
+      'D',
+    ),
+});
