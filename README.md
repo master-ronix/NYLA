@@ -9,9 +9,9 @@ decays hourly, and a sustained pattern crosses a mute threshold.
 | Package | `@quixotic_mnemonics/module-nyla` |
 | Intents | `GuildMessages`, `MessageContent`, `GuildMembers`, `GuildVoiceStates` |
 | Events | `messageCreate`, `guildMemberUpdate`, `voiceStateUpdate` |
-| Commands | `/wordguard`, `/badword`, `/banword`, `/softword`, `/pardon` |
-| Controls | 13 customId prefixes, every one gated on Administrator |
-| Icons | 11 emoji, `ui.icons`, drawn for this module |
+| Commands | `/wordguard`, `/badword`, `/banword`, `/softword`, `/pardon` · message menu **Report** |
+| Controls | 16 customId prefixes, every one gated on Administrator |
+| Icons | 12 emoji, `ui.icons`, drawn for this module |
 | Tables | `nyla_heat`, `nyla_words` — the module's own, and nothing else queries them |
 | Capability | `config.write` (baseline) always; `data.sql` only when the **deployment** grants it (`MODULE_SQL_GRANTS=nyla`) |
 
@@ -41,13 +41,14 @@ the one design decision the original bot got exactly right, and it is preserved 
 
 ## The panels
 
-`/wordguard` is NYLA's configuration interface, rendered at the framework's full density (`D`). Five rows,
+`/wordguard` is NYLA's configuration interface, rendered at the framework's full density (`D`). Six rows,
 each a section — the fact on the left, an icon-only control on the right:
 
 | Row | Shows | Pressing it |
 |---|---|---|
 | **Quarantine role** | the role, or "no role set" | opens a **role dropdown** |
 | **Log webhook** | set, or not set | opens a form for the channel webhook URL |
+| **Review channel** | the channel, or "not set" | opens a **channel dropdown** |
 | **Threshold** | `50` up · `10` down | opens a form for the threshold |
 | **Cooldown** | heat lost each hour | opens a form for the decay rate |
 | **Warn the member** | on or off | toggles it — the icon and colour carry the state |
@@ -68,9 +69,28 @@ previous, home, next — sits at the foot of the list. Eight words to a page, wh
 Discord's component budget.
 
 Every control is icon-only and carries the invoker's id as its first customId segment: the component
-adapter refuses a control whose id names someone else. The eleven icons live in `assets/emoji/` and are
+adapter refuses a control whose id names someone else. The twelve icons live in `assets/emoji/` and are
 declared in the manifest's `ui.icons`, so the core registers them as this module's own emoji — no Unicode
 glyph stands in for one.
+
+`/Report` is the module's **message context-menu command** — Discord's MESSAGE application command (type 3):
+right-click (or long-press) a message → Apps → **Report**. It reads the message it was invoked on — the
+content, every attachment (images, gifs, video, files) and the media an embed points at — and forwards it to
+the guild's **review channel** as a card carrying three controls:
+
+| Control | What it does |
+|---|---|
+| **Punish** | charges the ban weight, deletes the reported message where it still exists, and applies the quarantine role when the member's heat crosses the mute threshold |
+| **Warn** | charges the soft weight and tells the member privately |
+| **Ignore** | closes the report, changing nothing |
+
+The reporter gets a private answer and never sees the review channel. The review channel is a `/wordguard`
+control; with none set, `/Report` says so and posts nothing.
+
+The review controls are **shared**: the card sits in the review channel for any administrator, so their
+customIds name the reporter rather than the presser, and the handler declares `invokerBound: false` — §20.2
+runs the invoker re-check only for a control whose id encodes a binding, and the handler's own Administrator
+gate is the authorization re-check §20.3 asks for.
 
 `/pardon` clears a member's heat and lifts their quarantine role. It answers with the module's own
 Components V2 message, not a rendered page: the renderer keeps the module banner on a private card and
@@ -176,9 +196,9 @@ stale the moment a test is added.
 
 ```
 npm run typecheck      # tsc --noEmit, exit 0
-npm test               # the suite: every file passes (8 files)
+npm test               # the suite: every file passes
 npm run build          # dist/index.js, one file, the SDK inlined
-node vendor/check-module-contract.mjs manifest.json --tag v2.0.0
+node vendor/check-module-contract.mjs manifest.json --tag v3.6.0
 ```
 
 The suite covers: tier weights, the hysteresis band at every boundary, decay on read and its persistence,
@@ -192,6 +212,11 @@ structurally; nothing in this repository can prove the API accepts what they bui
 
 ## Changelog
 
+- **3.6.0** — `/Report`: a **message context-menu command** (Discord type 3) that forwards a reported message —
+  its content, attachments and embed media — to the guild's review channel as a card with **Punish**,
+  **Warn** and **Ignore**. Three new controls (`nyla:review:`, `nyla:revopen:`, `nyla:revsave:`), the
+  `reviewChannelId` setting and its wordguard row, a twelfth icon (`nyla_review`). The quarantine-role form
+  offered a **channel** dropdown (component type 8) where a role dropdown is type 6; fixed.
 - **3.0.0** — the command surface redesigned. `/wordguard` (a `D`-density panel with four form controls and
   one toggle), `/badword`, `/banword`, `/softword` (paginated lists with an add control and a red delete
   control beside every word), `/pardon` (the renamed reset). Thirteen component handlers, eleven emoji drawn
