@@ -6,7 +6,14 @@
  * by the surface this module uses and by nothing more. Every call is guarded: a payload shape that changed
  * is a skipped action, never a throw inside a gateway handler.
  */
-import { buildComponentsV2, container, textDisplay, type ComponentsV2Message } from '@quixotic_mnemonics/swastik';
+import {
+  buildComponentsV2,
+  container,
+  createTitleBlock,
+  separator,
+  textDisplay,
+  type ComponentsV2Message,
+} from '@quixotic_mnemonics/swastik';
 
 /** The runtime provides it; the module's `lib` is ES-only, so it is declared rather than widening the build. */
 declare const setTimeout: (fn: () => void, ms: number) => unknown;
@@ -50,9 +57,46 @@ export interface MessageLike {
 
 export interface VoiceStateLike {
   readonly channelId?: string | null;
-  readonly channel?: { readonly id: string } | null;
+  readonly channel?: ({ readonly id: string } & SendableLike) | null;
   readonly member?: MemberLike;
   readonly guild?: GuildLike;
+}
+
+/** NYLA's accent, the one the manifest declares. */
+export const NYLA_ACCENT = 0xf00070;
+
+/** The developer the identity band names — the manifest's `devUsername`. */
+const DEVELOPER = 'master-ronix';
+
+/**
+ * The STANDARD grammar for a surface NYLA composes itself: the identity band, the accent, and the rule
+ * that separates the band from the content.
+ *
+ * A surface NYLA hands to the Renderer (a command page, a control's re-render) is framed by the Renderer
+ * and carries the band, the banner and the footer. A surface NYLA composes itself — a DM, a notice in the
+ * channel, a webhook card — is NOT a renderer render, so it must carry the frame itself or it reads as the
+ * notice grammar: no band, no accent, no footer. That is what every one of them did until now.
+ *
+ * The band is the Renderer's own `createTitleBlock`, from the SDK both sides share, so the two cannot
+ * drift. The banner is not here: the deployment serves it from its own public domain, and the URL is not
+ * something a module can know — the SDK's `getDefaultBannerUrl` points at a host this deployment does not
+ * serve, so a card using it would render an empty gallery.
+ */
+export function framed(
+  surface: string,
+  lines: readonly string[],
+  accent: number,
+  options: { ephemeral?: boolean } = {},
+): ComponentsV2Message {
+  const blocks = [
+    createTitleBlock(surface, DEVELOPER),
+    separator(),
+    ...lines.filter((line) => line.trim() !== '').map((line) => textDisplay(line)),
+  ];
+  return buildComponentsV2(
+    [container(blocks, accent)],
+    options.ephemeral === true ? { ephemeral: true } : {},
+  );
 }
 
 /** A Components V2 notice — the only shape a module may put on the wire (ADR-001, the embed ban). */

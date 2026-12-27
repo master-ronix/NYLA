@@ -117,7 +117,19 @@ describe('a message with a ban word', () => {
     expect(result.deleted).toBe(true);
     expect(result.heat).toBe(20);
     expect(spy.calls).toContain('delete');
-    expect(spy.calls).toContain(`dm:${USER}`);
+    // Ban 3 (ADR-002, D-1.7): the main bot NEVER sends a direct message. The warning is a channel notice
+    // that is taken back after ten seconds.
+    expect(spy.calls).not.toContain(`dm:${USER}`);
+    expect(spy.calls).toContain('channel-send');
+  });
+
+  test('never opens a DM, whatever the member’s state', async () => {
+    const { env, spy } = envWith();
+    env.lists.badword.push('gamble');
+    const guild = fakeGuild(GUILD, spy);
+    const member = fakeMember(USER, 'Rachit', spy);
+    await moderateMessage(fakeMessage('gamble', member, guild, spy), env);
+    expect(spy.calls.filter((c) => c.startsWith('dm:'))).toEqual([]);
   });
 });
 

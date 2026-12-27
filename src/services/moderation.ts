@@ -16,7 +16,7 @@ import {
   deleteMessage,
   disconnect,
   displayNameOf,
-  notice,
+  framed,
   removeRole,
   roleExists,
   sendAndRetract,
@@ -49,9 +49,17 @@ export interface ModerationResult {
 
 const EMPTY_RESULT: ModerationResult = { hits: [], deleted: false, muted: false, heat: 0, violations: 0 };
 
-/** A word, masked, so a log line or a warning never reprints it in full. */
+/**
+ * The matched word behind a Discord spoiler.
+ *
+ * The mask used to be `******`, which Discord parses as markdown and renders as `**` — a card that read
+ * "Detected · ** (badword)". A spoiler says the same thing and can be opened: the moderator sees the word,
+ * a member scrolling the log does not. A pipe inside the word would close the spoiler early, so it is
+ * replaced; a spoiler cannot sit inside a code span, so the card does not use one.
+ */
 function mask(word: string): string {
-  return '*'.repeat(Math.max(1, Math.min(word.length, 12)));
+  const clean = word.replace(/\|/g, '¦').slice(0, 60);
+  return `||${clean}||`;
 }
 
 /**
@@ -107,7 +115,7 @@ export async function auditCard(
   lines: readonly string[],
 ): Promise<void> {
   if (settings.logWebhookUrl === null) return;
-  await postWebhook(settings.logWebhookUrl, notice([`**${title}**`, ...lines], ACCENT_AUDIT));
+  await postWebhook(settings.logWebhookUrl, framed('Nyla', [`**${title}**`, ...lines], ACCENT_AUDIT));
 }
 
 /** What a violation card says — the original bot's fields, in the framework's own components. */
@@ -160,7 +168,7 @@ export async function logViolation(
     `-# user ${report.userId}  ·  ${new Date().toISOString().replace('T', ' ').slice(0, 19)} UTC`,
   );
 
-  const payload = notice(lines, ACCENT_VIOLATION);
+  const payload = framed('Nyla', lines, ACCENT_VIOLATION);
   const channel = channelOf(guild, settings.logChannelId);
   if (channel !== undefined) {
     await sendDirect(channel, payload);
@@ -186,18 +194,22 @@ async function applyMuteDecision(
 
 /** Tell the member, privately if possible and in the channel if not. */
 async function warn(
-  member: MemberLike | undefined,
-  author: { send?(payload: unknown): Promise<unknown> } | undefined,
   channel: { send?(payload: unknown): Promise<unknown> } | undefined,
   settings: NylaSettings,
   lines: readonly string[],
 ): Promise<void> {
   if (!settings.warnMember) return;
-  // A warning is a private surface: the private grammar carries no accent colour.
-  const payload = notice(lines);
-  // A GuildMember has `send` (a DM); a bare user does too. Try both — the host passes whichever it has.
-  const delivered = (await sendDirect(member, payload)) || (await sendDirect(author, payload));
-  if (delivered) return;
+  // THE MAIN BOT NEVER SENDS A DIRECT MESSAGE.
+  //
+  // Ban 3 of the Ban Registry (ADR-002, D-1.7) is absolute: "The main bot MUST NOT send unsolicited direct
+  // messages — the prohibition is complete, and there is no tier exception", and the non-goals put the
+  // replacement in the same sentence: "the permission-denied and error paths issue their formal notice
+  // frames in-channel instead". NYLA runs on the main bot's application, so a DM from NYLA is a DM from the
+  // main bot — the marketplace review layer rejects a submission that does it.
+  //
+  // So the warning goes to the channel the member just spoke in, and is taken back after ten seconds: the
+  // member is told, the channel is not left with a permanent mark against them.
+  const payload = framed('Nyla', lines, ACCENT_VIOLATION);
   await sendAndRetract(channel, payload);
 }
 
@@ -238,7 +250,7 @@ export async function moderateMessage(message: MessageLike, env: ModerationEnv):
     violations = recorded.standing.violations;
     muted = recorded.standing.muted;
     await applyMuteDecision(member, guild, recorded.decision, settings);
-    await warn(member, author, message.channel, settings, [
+    await warn(message.channel, settings, [
       `**NYLA — your display name was flagged.**`,
       `The name "${name}" contains a word this server filters (${nickTier}).`,
       `Heat: ${heat} · Violations: ${violations}`,
@@ -283,7 +295,7 @@ export async function moderateMessage(message: MessageLike, env: ModerationEnv):
     violations = recorded.standing.violations;
     muted = recorded.standing.muted;
     await applyMuteDecision(member, guild, recorded.decision, settings);
-    await warn(member, author, message.channel, settings, [
+    await warn(message.channel, settings, [
       `**NYLA — a word in your message was flagged.**`,
       `"${mask(hit.word)}" is filtered here (${hit.tier}).`,
       `Heat: ${heat} · Violations: ${violations}`,
@@ -319,11 +331,9 @@ export async function moderateNickname(
 
   const recorded = await env.service.record(guild.id, member.id, ['nickname']);
   await applyMuteDecision(member, guild, recorded.decision, env.settings);
-  await warn(member, member.user, undefined, env.settings, [
-    `**NYLA — your display name was flagged.**`,
-    `The name "${name}" contains a word this server filters (${tier}).`,
-    `Heat: ${recorded.standing.heat} · Violations: ${recorded.standing.violations}`,
-  ]);
+  // A nickname change carries NO channel, and the main bot may not open a DM (Ban 3) — so there is no
+  // surface to warn on here. The member is told the next time they speak, where the message path warns in
+  // the channel they spoke in.
   await logViolation(guild, env.settings, {
     title: 'Violation detected · display name',
     userId: member.id,
@@ -364,7 +374,7 @@ export async function enforceVoice(
   if (flagged) {
     const recorded = await env.service.record(guild.id, member.id, ['nickname']);
     await applyMuteDecision(member, guild, recorded.decision, env.settings);
-    await warn(member, member.user, undefined, env.settings, [
+    await warn(after?.channel ?? undefined, env.settings, [
       `**NYLA — you were removed from voice.**`,
       `Your display name "${name}" contains a word this server filters.`,
       `Heat: ${recorded.standing.heat} · Violations: ${recorded.standing.violations}`,

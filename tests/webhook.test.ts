@@ -68,6 +68,19 @@ describe('the violation card on the webhook', () => {
     expect(sent[0]?.url).toBe(`${WEBHOOK}?wait=true&with_components=true`);
   });
 
+  test('carries the standard grammar — the identity band above the content, not the notice grammar', async () => {
+    recordFetch();
+    await auditCard(settings, 'NYLA · threshold', ['**Quarantines above** · 60']);
+    const container = (sent[0]?.body?.['components'] as Array<{ components: Array<{ type: number; content?: string }> }>)[0];
+    const children = container?.components ?? [];
+    // 1 — the band the Renderer uses, from the SDK both sides share.
+    expect(children[0]?.content).toBe('**Dumby Suite | Nyla**\n-# Developed by master-ronix');
+    // 2 — the rule under it.
+    expect(children[1]?.type).toBe(14);
+    // 3 — then the content.
+    expect(children[2]?.content).toBe('**NYLA · threshold**');
+  });
+
   test('the card carries the original bot’s fields', async () => {
     recordFetch();
     await logViolation(undefined, settings, {

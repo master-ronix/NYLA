@@ -114,6 +114,9 @@ A guild points NYLA at a channel (`logChannelId`) or a webhook (`logWebhookUrl`)
 violation, every voice action and every control change is posted there as a **Components V2 card** — the
 same components the renderer uses, not a classic embed (ADR-001 bans the embed for module code outright).
 
+Every card opens with the identity band — `Dumby Suite | Nyla` over `Developed by master-ronix` — then a
+rule, then the content, inside NYLA's accent.
+
 A violation card carries the original bot's fields: who (`<@user>`), where (`<#channel>`), heat and
 violation count, the masked word with its tier, what was done (deleted / quarantined), the message content
 in a code block, and a footer line with the user id and the UTC time.
@@ -193,6 +196,17 @@ structurally; nothing in this repository can prove the API accepts what they bui
   one toggle), `/badword`, `/banword`, `/softword` (paginated lists with an add control and a red delete
   control beside every word), `/pardon` (the renamed reset). Thirteen component handlers, eleven emoji drawn
   for the module. **Breaking:** the four `nyla-*` commands are gone.
+- **3.4.0** — the grammar, the spoiler, and the DM ban.
+  - **Every surface NYLA composes carries the standard grammar.** A DM, a channel notice and a webhook card
+    are not renderer renders, so the band is NYLA's to add: the identity band (`createTitleBlock`, the SDK
+    helper the Renderer itself uses), a separator, then the content, inside the module's accent. Until now
+    all three were `notice()` — no band, no accent, no footer, which is the notice grammar.
+  - **The mask is a Discord spoiler** (`||gamble||`), not `******`, which Discord parsed as markdown and
+    rendered as `**`. A pipe inside a word is replaced so it cannot close the spoiler early.
+  - **NYLA sends no direct messages.** Ban 3 of the Ban Registry (ADR-002, D-1.7): the main bot never sends
+    an unsolicited DM, and the notice paths answer in-channel instead. NYLA runs on the main bot's
+    application, so the warning is now a channel notice, framed, taken back after 10 s. A nickname change
+    carries no channel, so that path warns the next time the member speaks.
 - **3.3.1** — after the first live run of the message path.
   - **One violation per matched word, at the mildest tier that lists it.** `scanText` charged every tier
     holding the word, so a word in both `badword` and `banword` was billed twice for one message — 10 then
