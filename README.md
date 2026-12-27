@@ -196,6 +196,11 @@ structurally; nothing in this repository can prove the API accepts what they bui
   one toggle), `/badword`, `/banword`, `/softword` (paginated lists with an add control and a red delete
   control beside every word), `/pardon` (the renamed reset). Thirteen component handlers, eleven emoji drawn
   for the module. **Breaking:** the four `nyla-*` commands are gone.
+- **3.5.2** — a base word that already ends in a doubled consonant now catches its `-ing` and `-ed` forms.
+  `undouble` exists for `stopped` → `stopp` → `stop`; applied alone it cut `kissed` → stem `kiss` → `kis`,
+  which matches nothing. A guild that listed `kiss` caught `kiss` and `kisses` and missed `kissing` and
+  `kissed` — half its list, and exactly the 6-message live test that reported it (3 hits out of 6). The
+  stem is added as it stands *and* undoubled; the same for miss, buzz, pass, boss, class.
 - **3.5.1** — the spoiler in the violation cards was still inside a code span, so it printed as `||Gamble||`
   instead of blurring: 3.4.0 changed the mask to a spoiler and left the backticks around it. A code span makes
   a spoiler literal. The four card lines no longer wrap it; the DM line, which never had the backticks,

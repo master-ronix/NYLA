@@ -27,8 +27,22 @@ export function forms(word: string): readonly string[] {
     if (candidate.length >= MIN_STEM) out.add(candidate);
   };
   if (w.length > 4 && w.endsWith('ies')) add(`${w.slice(0, -3)}y`);
-  if (w.length > 4 && w.endsWith('ing')) add(undouble(w.slice(0, -3)));
-  if (w.length > 3 && w.endsWith('ed')) add(undouble(w.slice(0, -2)));
+  // BOTH the stem as it stands and the undoubled one.
+  //
+  // `undouble` exists for `stopped` → `stopp` → `stop`. Applied alone it broke every base that ALREADY
+  // ends in a doubled consonant: `kissed` → stem `kiss` → undoubled to `kis`, which no longer matches
+  // `kiss`, so a guild that listed `kiss` caught `kiss` and `kisses` and missed `kissing` and `kissed` —
+  // half of what it asked for. The same for miss, buzz, pass, boss.
+  if (w.length > 4 && w.endsWith('ing')) {
+    const stem = w.slice(0, -3);
+    add(stem);
+    add(undouble(stem));
+  }
+  if (w.length > 3 && w.endsWith('ed')) {
+    const stem = w.slice(0, -2);
+    add(stem);
+    add(undouble(stem));
+  }
   if (w.length > 3 && w.endsWith('es')) add(w.slice(0, -2));
   if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss')) add(w.slice(0, -1));
   if (w.length > 3 && w.endsWith('e')) add(w.slice(0, -1));

@@ -23,6 +23,26 @@ describe('inflection forms', () => {
     expect(sharesForm('ass', 'as')).toBe(false);
   });
 
+  test('a base that already ends in a doubled consonant keeps its stem', () => {
+    // The stem of `kissed` is `kiss`; undoubling that gave `kis`, which matches nothing. A guild that
+    // listed `kiss` caught `kiss` and `kisses` and missed `kissing` and `kissed` — half its list.
+    expect(sharesForm('kissing', 'kiss')).toBe(true);
+    expect(sharesForm('kissed', 'kiss')).toBe(true);
+    expect(sharesForm('kisses', 'kiss')).toBe(true);
+    expect(sharesForm('missing', 'miss')).toBe(true);
+    expect(sharesForm('missed', 'miss')).toBe(true);
+    expect(sharesForm('buzzed', 'buzz')).toBe(true);
+    expect(sharesForm('buzzing', 'buzz')).toBe(true);
+    expect(sharesForm('passed', 'pass')).toBe(true);
+    expect(sharesForm('classes', 'class')).toBe(true);
+  });
+
+  test('undoubling still reaches the short base', () => {
+    expect(sharesForm('stopped', 'stop')).toBe(true);
+    expect(sharesForm('stopping', 'stop')).toBe(true);
+    expect(sharesForm('running', 'run')).toBe(true);
+  });
+
   test('the word itself is always one of its forms', () => {
     expect(forms('nyla')).toContain('nyla');
     expect(forms('')).toEqual([]);
