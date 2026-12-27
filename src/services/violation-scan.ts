@@ -33,6 +33,9 @@ export interface ViolationHit {
   readonly word: string;
 }
 
+/** Mildest first. The order the original bot's `tier_heat` table produced. */
+const TIER_ORDER = ['softword', 'badword', 'banword'] as const;
+
 /** A word is whitelisted when the token shares a base form with any whitelist entry. */
 function isWhitelisted(token: string, whitelist: readonly string[]): boolean {
   return whitelist.some((entry) => entry !== '' && sharesForm(token, entry));
@@ -58,21 +61,36 @@ export function scanText(text: string, lists: WordLists): ViolationHit[] {
   const normalised = normalise(text);
   const tokens = normalised.match(/[a-z0-9]+/g) ?? [];
 
+  /**
+   * ONE VIOLATION PER MATCHED WORD, AT THE MILDEST TIER THAT LISTS IT.
+   *
+   * The original bot resolved each match with `min(containing_tiers, key=tier_heat)`. Charging every tier
+   * that held the word billed a word listed in both badword and banword twice for one message — 10 and
+   * then 20, two violations where the bot recorded one — and the second card named a tier the member was
+   * never told about.
+   */
   for (const token of tokens) {
     if (isWhitelisted(token, lists.whitelist)) continue;
-    for (const word of lists.softword) {
-      if (word !== '' && sharesForm(token, word)) push('softword', word.toLowerCase());
-    }
-    for (const word of lists.badword) {
-      if (word !== '' && sharesForm(token, word)) push('badword', word.toLowerCase());
-    }
+    const containing = TIER_ORDER.filter((tier) =>
+      lists[tier].some((word) => word !== '' && sharesForm(token, word)),
+    );
+    const mildest = containing[0];
+    if (mildest === undefined) continue;
+    const listed = lists[mildest].find((word) => word !== '' && sharesForm(token, word));
+    if (listed !== undefined) push(mildest, listed.toLowerCase());
   }
 
   for (const word of lists.banword) {
     const trimmed = word.trim();
     if (trimmed === '') continue;
     if (isWhitelisted(trimmed, lists.whitelist)) continue;
-    if (containsObfuscated(normalised, trimmed)) push('banword', trimmed.toLowerCase());
+    if (!containsObfuscated(normalised, trimmed)) continue;
+    // The obfuscated form is matched in the banword list, but the same word listed lower is charged at
+    // that lower tier — the bot resolved the tier from the lists, not from the pass that found it.
+    const lower = TIER_ORDER.slice(0, 2).find((tier) =>
+      lists[tier].some((w) => w !== '' && w.toLowerCase() === trimmed.toLowerCase()),
+    );
+    push(lower ?? 'banword', trimmed.toLowerCase());
   }
 
   for (const pattern of lists.regex) {

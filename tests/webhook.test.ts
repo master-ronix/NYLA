@@ -120,12 +120,14 @@ describe('the violation card on the webhook', () => {
       heat: 0,
       violations: 0,
       words: '(quarantined)',
-      deleted: false,
       muted: true,
       content: '',
-      note: 'disconnected · quarantined',
+      note: 'disconnected',
     });
-    expect(textOf(sent[0]?.body ?? {})).not.toContain('Content (partial)');
+    const voiceText = textOf(sent[0]?.body ?? {});
+    expect(voiceText).not.toContain('Content (partial)');
+    // A voice action has no message: it must not claim one was kept.
+    expect(voiceText).not.toContain('message kept');
 
     recordFetch();
     await logViolation(undefined, DEFAULT_SETTINGS, {

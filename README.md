@@ -193,6 +193,16 @@ structurally; nothing in this repository can prove the API accepts what they bui
   one toggle), `/badword`, `/banword`, `/softword` (paginated lists with an add control and a red delete
   control beside every word), `/pardon` (the renamed reset). Thirteen component handlers, eleven emoji drawn
   for the module. **Breaking:** the four `nyla-*` commands are gone.
+- **3.3.1** — after the first live run of the message path.
+  - **One violation per matched word, at the mildest tier that lists it.** `scanText` charged every tier
+    holding the word, so a word in both `badword` and `banword` was billed twice for one message — 10 then
+    30, two violations where the original bot recorded one (it resolved with `min(containing_tiers,
+    key=tier_heat)`).
+  - The mask is a code span: `******` was eaten by Discord markdown and rendered as `**`.
+  - Display-name and voice cards name the masked name beside the tier instead of a bare `(badword)`, and a
+    voice action no longer says "message kept" — there is no message.
+  - `nyla-empty-content` waits for **three** empty messages in a row from a member: one attachment-only
+    message raised a false alarm about the MESSAGE CONTENT intent, which was enabled all along.
 - **3.3.0** — the log surface is a card, not a line. Violation and audit posts are Components V2 messages
   sent to the webhook with `with_components=true`, carrying the original bot's fields (user, channel, heat,
   detected word, actions, message content, footer). A fence in the message content cannot break out of the

@@ -119,7 +119,8 @@ export interface ViolationReport {
   readonly violations: number;
   /** The matched word, already masked. */
   readonly words: string;
-  readonly deleted: boolean;
+  /** Omitted when there was no message to keep or delete — a voice action, a name change. */
+  readonly deleted?: boolean;
   readonly muted: boolean;
   readonly content: string;
   /** One extra fact: `nickname`, `voice`, and so on. */
@@ -141,7 +142,7 @@ export async function logViolation(
   report: ViolationReport,
 ): Promise<void> {
   const actions = [
-    report.deleted ? 'message deleted' : 'message kept',
+    ...(report.deleted === undefined ? [] : [report.deleted ? 'message deleted' : 'message kept']),
     ...(report.muted ? ['quarantined'] : []),
     ...(report.note === undefined ? [] : [report.note]),
   ];
@@ -249,11 +250,10 @@ export async function moderateMessage(message: MessageLike, env: ModerationEnv):
       ...(message.channel?.id === undefined ? {} : { channelId: message.channel.id }),
       heat,
       violations,
-      words: `(${nickTier})`,
+      words: `\`${mask(name)}\`  (${nickTier})`,
       deleted,
       muted,
       content: name,
-      note: 'display name',
     });
   }
 
@@ -295,7 +295,7 @@ export async function moderateMessage(message: MessageLike, env: ModerationEnv):
       ...(message.channel?.id === undefined ? {} : { channelId: message.channel.id }),
       heat,
       violations,
-      words: `${mask(hit.word)}  (${hit.tier})`,
+      words: `\`${mask(hit.word)}\`  (${hit.tier})`,
       deleted,
       muted,
       content,
@@ -329,11 +329,10 @@ export async function moderateNickname(
     userId: member.id,
     heat: recorded.standing.heat,
     violations: recorded.standing.violations,
-    words: `(${tier})`,
+    words: `\`${mask(name)}\`  (${tier})`,
     deleted: false,
     muted: recorded.standing.muted,
     content: name,
-    note: 'display name',
   });
   return true;
 }
@@ -375,11 +374,10 @@ export async function enforceVoice(
       userId: member.id,
       heat: recorded.standing.heat,
       violations: recorded.standing.violations,
-      words: '(display name)',
-      deleted: false,
+      words: `\`${mask(name)}\`  (display name)`,
       muted: recorded.standing.muted,
       content: name,
-      note: 'disconnected · display name',
+      note: 'disconnected',
     });
   } else {
     await logViolation(guild, env.settings, {
@@ -388,10 +386,9 @@ export async function enforceVoice(
       heat: settled.standing.heat,
       violations: settled.standing.violations,
       words: '(quarantined)',
-      deleted: false,
       muted: settled.standing.muted,
       content: '',
-      note: 'disconnected · quarantined',
+      note: 'disconnected',
     });
   }
   return gone;

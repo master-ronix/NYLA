@@ -19,23 +19,35 @@ export interface ModuleEventHandler {
 }
 
 let announcedFirstMessage = false;
+let emptyStreak = 0;
+let warnedEmpty = false;
 let warnedNoStore = false;
 
 /**
- * Say, once, that a message arrived — and whether it carried any text.
+ * Say, once, that a message arrived — and say so loudly only when messages arrive EMPTY.
  *
- * The module has no other way to tell "the gateway never delivered it" from "it arrived blank". A message
- * whose content is empty is the signature of an application without the MESSAGE CONTENT intent: Discord
- * still delivers `messageCreate`, with `content` blank, and every scan of it finds nothing. One line, once,
- * settles which of the two is happening.
+ * A message whose content is empty is the signature of an application without the MESSAGE CONTENT intent:
+ * Discord still delivers `messageCreate`, with `content` blank, and every scan of it finds nothing. But one
+ * empty message is not that — a message that is only an attachment is legitimately empty, and a bot's own
+ * message is not scanned at all. So the warning waits for three consecutive empty messages from a member,
+ * which is a pattern no attachment-only user produces and no missing intent avoids.
  */
-function announceFirstMessage(guildId: string, contentLength: number): void {
-  if (announcedFirstMessage) return;
-  announcedFirstMessage = true;
-  console.log(`nyla-message-seen guild=${guildId} contentLength=${contentLength}`);
-  if (contentLength === 0) {
+function noteMessage(guildId: string, message: { readonly content?: string; readonly author?: { readonly bot?: boolean } }): void {
+  const length = (message.content ?? '').length;
+  if (!announcedFirstMessage) {
+    announcedFirstMessage = true;
+    console.log(`nyla-message-seen guild=${guildId} contentLength=${length}`);
+  }
+  if (message.author?.bot === true) return;
+  if (length > 0) {
+    emptyStreak = 0;
+    return;
+  }
+  emptyStreak += 1;
+  if (emptyStreak >= 3 && !warnedEmpty) {
+    warnedEmpty = true;
     console.log(
-      'nyla-empty-content: messageCreate arrived with no content — enable the MESSAGE CONTENT intent for this application in the Discord Developer Portal, or every message reads as blank and nothing is moderated',
+      'nyla-empty-content: three messages in a row arrived with no content — enable the MESSAGE CONTENT intent for this application in the Discord Developer Portal, or every message reads as blank and nothing is moderated',
     );
   }
 }
@@ -73,7 +85,7 @@ export const nylaEvents: readonly ModuleEventHandler[] = [
       const message = args[0] as MessageLike | undefined;
       const guildId = guildIdOf(message?.guild);
       if (message === undefined || guildId === undefined) return;
-      announceFirstMessage(guildId, (message.content ?? '').length);
+      noteMessage(guildId, message);
       try {
         const env = await environmentFor(guildId);
         if (env === undefined) return;
