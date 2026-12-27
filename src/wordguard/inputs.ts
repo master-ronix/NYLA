@@ -5,6 +5,7 @@
  * modal schema admits, so a role is typed rather than picked. Each parser is pure and returns `null` for
  * anything it cannot accept, so the handler answers with a sentence instead of storing a wrong value.
  */
+import type { TierId } from './blocks.js';
 
 /** `<@&123456789012345678>`, `123456789012345678` or `&123…` — a role id, however it was pasted. */
 export function parseRoleId(raw: string | undefined): string | null {
@@ -43,10 +44,19 @@ export function parseInteger(raw: string | undefined, min: number, max: number):
 }
 
 /** One word for a list: trimmed, lower-cased, 1–60 characters, and a regex that compiles for that tier. */
-export function parseWord(raw: string | undefined, tier: 'softword' | 'badword' | 'banword'): string | null {
+export function parseWord(raw: string | undefined, tier: TierId): string | null {
   if (raw === undefined) return null;
-  const word = raw.trim().toLowerCase();
+  // A PATTERN IS NOT LOWER-CASED. The scanner compiles it with the `i` flag already, and lower-casing it
+  // would rewrite `\S` to `\s` and `\W` to `\w` — a pattern that means the opposite of what was typed.
+  const word = tier === 'regex' ? raw.trim() : raw.trim().toLowerCase();
   if (word.length === 0 || word.length > 60) return null;
   if (tier === 'banword' && /[\s]/.test(word)) return null;
+  if (tier === 'regex') {
+    try {
+      new RegExp(word, 'i');
+    } catch {
+      return null;
+    }
+  }
   return word;
 }

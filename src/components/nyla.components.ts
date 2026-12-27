@@ -339,7 +339,9 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
           invoker,
           tier.id === 'banword'
             ? 'A ban word is one word, 1 to 60 characters, with no spaces.'
-            : 'A word is 1 to 60 characters.',
+            : tier.id === 'regex'
+              ? 'A pattern is 1 to 60 characters and must compile as a regular expression.'
+              : 'A word is 1 to 60 characters.',
         );
       }
       const store = heatStore();
@@ -367,8 +369,8 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       if (tier === undefined) return notice('That control names no word list.');
       return textInputModal(`nyla:addsave:${invoker}:${tier.id}:${page}`, `Add a ${tier.noun}`, {
         customId: 'word',
-        label: 'Word to add',
-        placeholder: tier.id === 'banword' ? 'one word, no spaces' : 'e.g. example',
+        label: tier.id === 'regex' ? 'Pattern to add' : 'Word to add',
+        placeholder: tier.id === 'banword' ? 'one word, no spaces' : tier.id === 'regex' ? 'e.g. b[a-z]d' : 'e.g. example',
         style: 'short',
         required: true,
         maxLength: 60,

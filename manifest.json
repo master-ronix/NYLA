@@ -1,6 +1,6 @@
 {
   "name": "nyla",
-  "version": "3.5.2",
+  "version": "3.6.0",
   "description": "Graduated moderation: heat accrues per violation, decays hourly, and quarantines at a threshold.",
   "tier": "marketplace",
   "devUsername": "master-ronix",
@@ -43,6 +43,12 @@
       "ephemeral": false
     },
     {
+      "name": "softword",
+      "description": "Maintain NYLA’s soft words — nudged, never deleted",
+      "guildOnly": true,
+      "ephemeral": false
+    },
+    {
       "name": "badword",
       "description": "Maintain NYLA’s bad words — the message is deleted",
       "guildOnly": true,
@@ -55,10 +61,22 @@
       "ephemeral": false
     },
     {
-      "name": "softword",
-      "description": "Maintain NYLA’s soft words — nudged, never deleted",
+      "name": "whitelist",
+      "description": "Maintain NYLA’s whitelist — a listed word is never a violation",
       "guildOnly": true,
       "ephemeral": false
+    },
+    {
+      "name": "regex",
+      "description": "Maintain NYLA’s regex — a pattern matched against the message",
+      "guildOnly": true,
+      "ephemeral": false
+    },
+    {
+      "name": "heat",
+      "description": "Show a member’s heat, violations and quarantine state",
+      "guildOnly": true,
+      "ephemeral": true
     },
     {
       "name": "pardon",

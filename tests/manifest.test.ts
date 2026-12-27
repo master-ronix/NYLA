@@ -47,7 +47,7 @@ describe('the named exports the host reads', () => {
     const declared = manifest.commands.map((c) => c.name).sort();
     const exported = commands.map((c) => c.name).sort();
     expect(exported).toEqual(declared);
-    expect(exported).toEqual(['badword', 'banword', 'pardon', 'softword', 'wordguard']);
+    expect(exported).toEqual(['badword', 'banword', 'heat', 'pardon', 'regex', 'softword', 'whitelist', 'wordguard']);
     expect(new Set(exported).size).toBe(exported.length);
   });
 
@@ -107,10 +107,11 @@ describe('the command contract with the host', () => {
     for (const command of commands) expect(command.requiresDefer).toBeUndefined();
   });
 
-  test('the panels are public so the renderer can frame them at density D; the pardon is private', () => {
+  test('the panels are public so the renderer can frame them at density D; the pardon and the heat lookup are private', () => {
+    const PRIVATE = new Set(['pardon', 'heat']);
     for (const command of commands) {
       expect(command.guildOnly).toBe(true);
-      expect(command.ephemeral).toBe(command.name === 'pardon');
+      expect(command.ephemeral).toBe(PRIVATE.has(command.name));
     }
   });
 });
