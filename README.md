@@ -9,7 +9,7 @@ decays hourly, and a sustained pattern crosses a mute threshold.
 | Package | `@quixotic_mnemonics/module-nyla` |
 | Intents | `GuildMessages`, `MessageContent`, `GuildMembers`, `GuildVoiceStates` |
 | Events | `messageCreate`, `guildMemberUpdate`, `voiceStateUpdate` |
-| Commands | `/wordguard`, `/badword`, `/banword`, `/softword`, `/pardon` |
+| Commands | `/wordguard`, `/softword`, `/badword`, `/banword`, `/whitelist`, `/regex`, `/heat`, `/pardon` |
 | Controls | 13 customId prefixes, every one gated on Administrator |
 | Icons | 11 emoji, `ui.icons`, drawn for this module |
 | Tables | `nyla_heat`, `nyla_words` — the module's own, and nothing else queries them |
@@ -62,15 +62,26 @@ so the modal API's only placement for one is a LABEL row (type 18) whose child i
 renderer's modal validator accepts that shape and the modal-submit reader falls back to the select's own
 `values`, so the picked role id arrives in `fields.role` like a text input would.
 
-`/badword`, `/banword` and `/softword` are the three word lists. Each is one panel: the title carries the
-count and the add control, every word is **bold** with a red delete control beside it, and the pager —
-previous, home, next — sits at the foot of the list. Eight words to a page, which keeps the message inside
-Discord's component budget.
+`/softword`, `/badword`, `/banword`, `/whitelist` and `/regex` are the five word lists. Each is one panel:
+the title carries the count and the add control, every word is **bold** with a red delete control beside
+it, and the pager — previous, home, next — sits at the foot of the list. Eight words to a page, which keeps
+the message inside Discord's component budget.
+
+The last two are the tiers the scanner already reads and the panels did not show until 3.6.0. A
+**whitelist** entry is never a violation at any tier; a **regex** entry is a pattern matched against the
+normalised message. A pattern is shown in a code span rather than bold, because its own `*` and `_` would
+otherwise be read as markdown, and it is stored without lower-casing — `\S` means the opposite of `\s`. A
+pattern that does not compile is refused when it is added, not stored.
 
 Every control is icon-only and carries the invoker's id as its first customId segment: the component
 adapter refuses a control whose id names someone else. The eleven icons live in `assets/emoji/` and are
 declared in the manifest's `ui.icons`, so the core registers them as this module's own emoji — no Unicode
 glyph stands in for one.
+
+`/heat` shows a member's standing — heat, violations, whether they are quarantined, the band they sit in and
+when they last violated. It answers privately with the module's own Components V2 message, like `/pardon`.
+The figure is read through `service.standing()`, which applies and persists the decay that has accrued since
+the row was written, so it is the number the next violation will be added to rather than a stale one.
 
 `/pardon` clears a member's heat and lifts their quarantine role. It answers with the module's own
 Components V2 message, not a rendered page: the renderer keeps the module banner on a private card and
@@ -103,10 +114,11 @@ Soft and bad words match whole tokens with the suffix forms in `src/services/inf
 (`bitches` → `bitch`), which stands in for the WordNet lemmatiser the Python bot imported — a module
 bundle cannot carry a WordNet corpus. Nicknames match whole tokens exactly, as the bot matched them.
 
-**Word lists ship empty, deliberately.** An operator seeds their own with `/nyla-wordlist`. A repository is
-not the place for a slur list: it is policy, it is jurisdiction-specific, and it belongs to the guild.
-Five tiers: `softword`, `badword`, `banword`, `whitelist`, `regex` — `/nyla-wordlist` toggles a word in or
-out of any of them.
+**Word lists ship empty, deliberately.** An operator seeds their own with the tier commands — `/softword`,
+`/badword`, `/banword`, `/whitelist`, `/regex` — each of which adds and removes its own list's entries. A
+repository is not the place for a slur list: it is policy, it is jurisdiction-specific, and it belongs to
+the guild. Five tiers, five commands, five pages, one list of tiers (`TIERS` in
+`src/wordguard/blocks.ts`).
 
 ## The log surface
 
@@ -176,22 +188,28 @@ stale the moment a test is added.
 
 ```
 npm run typecheck      # tsc --noEmit, exit 0
-npm test               # the suite: every file passes (8 files)
+npm test               # the suite: every file passes
 npm run build          # dist/index.js, one file, the SDK inlined
-node vendor/check-module-contract.mjs manifest.json --tag v2.0.0
+node vendor/check-module-contract.mjs manifest.json --tag v3.6.0
 ```
 
 The suite covers: tier weights, the hysteresis band at every boundary, decay on read and its persistence,
 mute crossing, reset, the word-list toggle and its refusals, look-alike folding, repeat collapse,
 separator-consistent obfuscation matching including the negative cases, suffix inflection, spoiler
 handling, the full message flow against a fake Discord (delete / heat / warn / mute / DM-closed fallback),
-the nickname and voice paths, the container capture (`core.Db` is the client, its `knex` is the callable one), and the manifest against the SDK schema and the named exports the host reads.
+the nickname and voice paths, the container capture (`core.Db` is the client, its `knex` is the callable one), the five tier panels and their delete customIds, the regex tier's refusal of a pattern that does not compile and its case-preserving storage, `/heat`'s standing, and the manifest against the SDK schema and the named exports the host reads.
 
 **Not verified here:** a live gateway. The tests drive the handlers with fake Discord objects typed
 structurally; nothing in this repository can prove the API accepts what they build.
 
 ## Changelog
 
+- **3.6.0** — the two word-list tiers the scanner already honoured are now commands, and a standing can be
+  read back. `/whitelist` and `/regex` are the fourth and fifth tier panels; `/heat` shows a member's heat,
+  violations and quarantine state. A regex pattern is a code span in its panel and is stored without
+  lower-casing (`\S` would have become `\s`). `TIERS` is the single list the commands, pages and panels are
+  built from, so a tier cannot exist in one place and not the others. The README's `/nyla-wordlist` line
+  named a command removed in 3.0.0 and is corrected.
 - **3.0.0** — the command surface redesigned. `/wordguard` (a `D`-density panel with four form controls and
   one toggle), `/badword`, `/banword`, `/softword` (paginated lists with an add control and a red delete
   control beside every word), `/pardon` (the renamed reset). Thirteen component handlers, eleven emoji drawn
