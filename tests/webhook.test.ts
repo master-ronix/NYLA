@@ -108,6 +108,24 @@ describe('the violation card on the webhook', () => {
     expect(text).toContain('-# user 1174286711497429046');
   });
 
+  test('the spoiler in the Detected line is not inside a code span — a code span makes it literal', async () => {
+    recordFetch();
+    await logViolation(undefined, settings, {
+      title: 'Violation detected',
+      userId: '1',
+      channelId: '2',
+      heat: 10,
+      violations: 1,
+      words: '||gamble||  (badword)',
+      deleted: true,
+      muted: false,
+      content: 'Gamble',
+    });
+    const text = textOf(sent[0]?.body ?? {});
+    expect(text).toContain('**Detected** · ||gamble||  (badword)');
+    expect(text).not.toContain('`||');
+  });
+
   test('a fence in the content cannot break out of the code block', async () => {
     recordFetch();
     await logViolation(undefined, settings, {

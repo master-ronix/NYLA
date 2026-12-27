@@ -196,6 +196,10 @@ structurally; nothing in this repository can prove the API accepts what they bui
   one toggle), `/badword`, `/banword`, `/softword` (paginated lists with an add control and a red delete
   control beside every word), `/pardon` (the renamed reset). Thirteen component handlers, eleven emoji drawn
   for the module. **Breaking:** the four `nyla-*` commands are gone.
+- **3.5.1** — the spoiler in the violation cards was still inside a code span, so it printed as `||Gamble||`
+  instead of blurring: 3.4.0 changed the mask to a spoiler and left the backticks around it. A code span makes
+  a spoiler literal. The four card lines no longer wrap it; the DM line, which never had the backticks,
+  already blurred correctly.
 - **3.5.0** — the triggered DM response is back, and it is allowed.
   The owner's correction of the DM and voice policy (`UR-20261227-329` in the Dumby corpus): what is
   gated is **`dm.in`** — accepting commands in a DM — and it is gated on the **main profile**. A
