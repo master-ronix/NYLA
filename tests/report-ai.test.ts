@@ -1,0 +1,177 @@
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { captureRuntime } from '../src/lib/runtime.js';
+import { readReportAi, surroundingTranscript, type ReportAiMessage } from '../src/services/report-ai.js';
+
+const realFetch = globalThis.fetch;
+
+const AUTHOR = '200000000000000001';
+const OTHER = '200000000000000002';
+
+interface Msg extends ReportAiMessage {
+  id: string;
+  content: string;
+  author: { id: string };
+}
+
+const pad = (n: number): string => String(n).padStart(3, '0');
+
+/** 30 messages in one channel: the author's every other message, the other member's the rest. */
+function history(): Msg[] {
+  const out: Msg[] = [];
+  for (let i = 1; i <= 30; i += 1) {
+    const author = i % 2 === 0 ? AUTHOR : OTHER;
+    out.push({ id: pad(i), content: `message ${i}`, author: { id: author } });
+  }
+  return out;
+}
+
+const reported = (extra: Partial<ReportAiMessage> = {}): ReportAiMessage => ({
+  id: pad(30),
+  content: 'the reported message',
+  author: { id: AUTHOR },
+  channel: {
+    messages: {
+      fetch: async () => history().filter((m) => m.id < pad(30)),
+    },
+  },
+  ...extra,
+});
+
+beforeEach(() => {
+  captureRuntime({
+    tryResolve: (token: symbol) =>
+      token === Symbol.for('core.Secrets')
+        ? { get: (key: string) => (key === 'SARVAM_API_KEY' ? 'sk-test' : undefined), has: () => true }
+        : undefined,
+  });
+});
+
+afterEach(() => {
+  globalThis.fetch = realFetch;
+});
+
+describe('the context transcript', () => {
+  test('carries the reported member’s previous ten messages and the reported message last', async () => {
+    const transcript = await surroundingTranscript(reported());
+    const lines = transcript.split('\n');
+    expect(lines[lines.length - 1]).toBe('REPORTED MESSAGE: the reported message');
+    const own = lines.filter((line) => line.startsWith('REPORTED MEMBER:'));
+    expect(own).toHaveLength(10);
+    // the ten most recent of that author, not the first ten
+    expect(own[own.length - 1]).toBe('REPORTED MEMBER: message 28');
+    expect(own[0]).toBe('REPORTED MEMBER: message 10');
+  });
+
+  test('a reply adds the replied-to member’s previous ten messages', async () => {
+    const transcript = await surroundingTranscript(
+      reported({ referencedMessage: { id: pad(29), author: { id: OTHER } } }),
+    );
+    const theirs = transcript.split('\n').filter((line) => line.startsWith('REPLIED-TO MEMBER:'));
+    expect(theirs).toHaveLength(10);
+    expect(theirs[theirs.length - 1]).toBe('REPLIED-TO MEMBER: message 29');
+  });
+
+  test('no channel to read is an empty transcript, not a throw', async () => {
+    expect(await surroundingTranscript({ id: '1', content: 'x', author: { id: AUTHOR } })).toBe('');
+    expect(
+      await surroundingTranscript({
+        id: '1',
+        content: 'x',
+        author: { id: AUTHOR },
+        channel: { messages: { fetch: async () => undefined } },
+      }),
+    ).toBe('');
+  });
+
+  test('a channel whose fetch throws is an empty transcript', async () => {
+    const transcript = await surroundingTranscript({
+      id: '1',
+      content: 'x',
+      author: { id: AUTHOR },
+      channel: {
+        messages: {
+          fetch: async () => {
+            throw new Error('Missing Access');
+          },
+        },
+      },
+    });
+    expect(transcript).toBe('');
+  });
+});
+
+describe('readReportAi', () => {
+  test('reads the context, an image’s text and a voice note together', async () => {
+    const urls: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      urls.push(String(url));
+      if (String(url).includes('/v2/chat/completions')) {
+        return {
+          ok: true,
+          json: async () => ({
+            choices: [{ message: { content: '{"summary":"A row.","confidence":0.7}' } }],
+          }),
+        };
+      }
+      if (String(url).includes('/doc-ai/v1/job/parse')) {
+        return { ok: true, json: async () => ({ job_id: 'job-1' }) };
+      }
+      if (String(url).includes('/doc-ai/v1/job/job-1/status')) {
+        return { ok: true, json: async () => ({ status: 'completed' }) };
+      }
+      if (String(url).includes('/doc-ai/v1/job/job-1/results')) {
+        return { ok: true, json: async () => ({ pages: [{ blocks: [{ text: 'BUY NOW' }] }] }) };
+      }
+      if (String(url).includes('/speech-to-text')) {
+        return { ok: true, json: async () => ({ transcript: 'you are an idiot' }) };
+      }
+      return { ok: true, blob: async () => new Blob(['audio']) };
+    }) as unknown as typeof fetch;
+
+    const ai = await readReportAi(
+      reported({
+        attachments: [
+          { url: 'https://cdn.discordapp.com/a.png', name: 'a.png', contentType: 'image/png' },
+          { url: 'https://cdn.discordapp.com/a.ogg', name: 'a.ogg', contentType: 'audio/ogg' },
+        ],
+      }),
+    );
+
+    expect(ai.context).toEqual({ summary: 'A row.', confidence: 0.7 });
+    expect(ai.vision).toBe('BUY NOW');
+    expect(ai.voice).toBe('you are an idiot');
+    expect(urls.some((u) => u.includes('api.sarvam.ai/v2/chat/completions'))).toBe(true);
+    expect(urls.some((u) => u.includes('api.sarvam.ai/doc-ai/v1/job/parse'))).toBe(true);
+    expect(urls.some((u) => u.includes('api.sarvam.ai/speech-to-text'))).toBe(true);
+  });
+
+  test('a voice transcript is run through the word lists', async () => {
+    globalThis.fetch = (async (url: string) => {
+      if (String(url).includes('/speech-to-text')) {
+        return { ok: true, json: async () => ({ transcript: 'this is spammy nonsense' }) };
+      }
+      return { ok: true, blob: async () => new Blob(['audio']), json: async () => ({}) };
+    }) as unknown as typeof fetch;
+
+    const lists = { softword: [], badword: ['spammy'], banword: [], whitelist: [], regex: [] };
+    const ai = await readReportAi(
+      reported({
+        attachments: [{ url: 'https://cdn.discordapp.com/a.ogg', name: 'a.ogg', contentType: 'audio/ogg' }],
+      }),
+      lists,
+    );
+    expect(ai.voiceWords).toBe('s****y (badword)');
+  });
+
+  test('no key, no calls, an empty reading', async () => {
+    captureRuntime({ tryResolve: () => undefined });
+    let called = 0;
+    globalThis.fetch = (async () => {
+      called += 1;
+      return { ok: true, json: async () => ({}) };
+    }) as unknown as typeof fetch;
+    const ai = await readReportAi(reported());
+    expect(ai).toEqual({});
+    expect(called).toBe(0);
+  });
+});

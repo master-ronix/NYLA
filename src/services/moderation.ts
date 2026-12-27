@@ -10,6 +10,7 @@ import type { MuteDecision } from './heat-policy.js';
 import type { NylaService } from './nyla-service.js';
 import { nicknameTier, scanText, type ViolationHit, type WordLists } from './violation-scan.js';
 import { extractSpoilers, hasSpoilers, stripSpoilers } from './text-normalise.js';
+import { translateToEnglish } from '../lib/sarvam.js';
 import {
   addRole,
   channelOf,
@@ -281,12 +282,34 @@ export async function moderateMessage(message: MessageLike, env: ModerationEnv):
   const spoilerHits = hasSpoilers(content)
     ? extractSpoilers(content).flatMap((spoiler) => scanText(spoiler, lists))
     : [];
-  const hits = [...nonSpoilerHits, ...spoilerHits];
+  let hits = [...nonSpoilerHits, ...spoilerHits];
+  let translatedFrom: string | undefined;
+
+  if (hits.length === 0) {
+    // THE WORD LISTS ARE ENGLISH, SO ANOTHER LANGUAGE IS INVISIBLE TO THEM.
+    //
+    // The English scan runs first because it is free; only a message it did NOT catch is sent to gemma4
+    // for a literal English rendering, and then the same lists run over the translation. A Turkish or
+    // Russian insult therefore lands on the same tier rules as an English one. No key, no call: the
+    // translation returns undefined and the message passes as it always did.
+    const translation = await translateToEnglish(content);
+    if (
+      translation !== undefined &&
+      translation.english.trim().toLowerCase() !== content.trim().toLowerCase()
+    ) {
+      const translatedHits = scanText(translation.english, lists);
+      if (translatedHits.length > 0) {
+        hits = translatedHits;
+        translatedFrom = translation.language;
+      }
+    }
+  }
+
   if (hits.length === 0) return { hits: allHits, deleted, muted, heat, violations };
 
   allHits.push(...hits);
 
-  const shouldDelete = nonSpoilerHits.some(
+  const shouldDelete = (translatedFrom === undefined ? nonSpoilerHits : hits).some(
     (hit) =>
       (hit.tier === 'badword' && settings.deleteOnBadWord) ||
       (hit.tier === 'banword' && settings.deleteOnBanWord) ||
@@ -316,6 +339,9 @@ export async function moderateMessage(message: MessageLike, env: ModerationEnv):
       deleted,
       muted,
       content,
+      ...(translatedFrom === undefined
+        ? {}
+        : { note: `translated from ${translatedFrom}` }),
     });
   }
 

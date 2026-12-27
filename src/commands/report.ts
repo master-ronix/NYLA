@@ -22,7 +22,8 @@ import {
   type ComponentsV2Message,
 } from '@quixotic_mnemonics/swastik';
 import { channelOf, framed, notice, sendDirect } from '../lib/discord.js';
-import { settingsFor } from '../lib/runtime.js';
+import { heatStore, settingsFor } from '../lib/runtime.js';
+import { readReportAi, type ReportAi } from '../services/report-ai.js';
 import { guildIdOf, userIdOf, type CommandInteractionLike } from './interaction.js';
 
 /** Discord's red — an incident, as on a violation card. */
@@ -37,6 +38,12 @@ export interface ReportedMessage {
   readonly author?: { readonly id?: string; readonly username?: string; readonly bot?: boolean };
   readonly attachments?: unknown;
   readonly embeds?: readonly ReportedEmbed[];
+  /** The message's own channel — where the previous messages for the context model are read from. */
+  readonly channel?: {
+    readonly messages?: { fetch?(options: { limit: number; before?: string }): Promise<unknown> };
+  };
+  /** The message this one replied to, when it is a reply. */
+  readonly referencedMessage?: ReportedMessage | null;
 }
 
 export interface ReportedEmbed {
@@ -130,6 +137,7 @@ export function reviewCustomId(
 export function reportCard(
   message: ReportedMessage,
   reporterId: string,
+  ai: ReportAi = {},
 ): ComponentsV2Message {
   const authorId = message.author?.id ?? '';
   const channelId = message.channelId ?? '';
@@ -149,6 +157,15 @@ export function reportCard(
   if (media.length > 0) {
     lines.push(`**Media** · ${media.length}\n${media.slice(0, 10).map((m) => `• ${m}`).join('\n')}`);
   }
+
+  if (ai.context !== undefined) {
+    lines.push(
+      `**AI context** · ${ai.context.summary}\n-# confidence ${ai.context.confidence.toFixed(2)}`,
+    );
+  }
+  if (ai.vision !== undefined) lines.push(`**Image text** · ${clip(ai.vision, 400)}`);
+  if (ai.voice !== undefined) lines.push(`**Voice note** · ${clip(ai.voice, 400)}`);
+  if (ai.voiceWords !== undefined) lines.push(`**Words in the voice note** · ${ai.voiceWords}`);
 
   if (message.url !== undefined) lines.push(`-# [jump to the message](${message.url})`);
 
@@ -210,7 +227,12 @@ const execute = async (
       ]);
     }
 
-    const delivered = await sendDirect(channel, reportCard(target, reporterId));
+    // The AI reading rides the same card: the context model over the surrounding messages, the vision
+    // model over an image, Saaras over a voice note. Each is optional and none can fail the report.
+    const store = heatStore();
+    const lists = store === undefined ? undefined : await store.words(guildId).catch(() => undefined);
+    const ai = await readReportAi(target, lists);
+    const delivered = await sendDirect(channel, reportCard(target, reporterId, ai));
     if (!delivered) {
       return say([
         '**NYLA could not post to the review channel.**',

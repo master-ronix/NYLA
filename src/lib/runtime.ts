@@ -24,10 +24,19 @@ export interface ModuleConfigSurface {
 
 export const DB_TOKEN: symbol = Symbol.for('core.Db');
 export const CONFIG_WRITER_TOKEN: symbol = Symbol.for('core.ConfigWriter');
+/** UR-20261228-341 — the deployment's secrets, named for THIS module: `MODULE_SECRET_NYLA_<KEY>`. */
+export const SECRETS_TOKEN: symbol = Symbol.for('core.Secrets');
+
+/** The secrets surface the core hands a module. Scoped by the execution context, never by an argument. */
+export interface ModuleSecretsSurface {
+  get(key: string): string | undefined;
+  has(key: string): boolean;
+}
 
 interface Runtime {
   readonly db?: DbClientLike;
   readonly config?: ModuleConfigSurface;
+  readonly secrets?: ModuleSecretsSurface;
 }
 
 let runtime: Runtime = {};
@@ -63,10 +72,29 @@ function resolveFrom(container: unknown, token: symbol): unknown {
 export function captureRuntime(container: unknown): void {
   const db = resolveFrom(container, DB_TOKEN) as DbClientLike | undefined;
   const config = resolveFrom(container, CONFIG_WRITER_TOKEN) as ModuleConfigSurface | undefined;
+  const secrets = resolveFrom(container, SECRETS_TOKEN) as ModuleSecretsSurface | undefined;
   runtime = {
     ...(db !== undefined && db !== null && typeof db.knex === 'function' ? { db } : {}),
     ...(config !== undefined && config !== null ? { config } : {}),
+    ...(secrets !== undefined && secrets !== null && typeof secrets.get === 'function'
+      ? { secrets }
+      : {}),
   };
+}
+
+/**
+ * One secret of THIS module, from the deployment's environment — `MODULE_SECRET_NYLA_<KEY>`.
+ *
+ * `undefined` when the deployment set none, or when this host predates `core.Secrets`: the caller falls
+ * back to its own constant and the feature that needs it stays off rather than failing to load.
+ */
+export function secret(key: string): string | undefined {
+  try {
+    const value = runtime.secrets?.get(key);
+    return typeof value === 'string' && value !== '' ? value : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function hasDatabase(): boolean {

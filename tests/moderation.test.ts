@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
+import { captureRuntime } from '../src/lib/runtime.js';
 import { DEFAULT_POLICY } from '../src/services/heat-policy.js';
 import { NylaService, type HeatStore } from '../src/services/nyla-service.js';
 import { moderateMessage, moderateNickname, enforceVoice, type ModerationEnv } from '../src/services/moderation.js';
@@ -250,5 +251,87 @@ describe('voice', () => {
     const member = fakeMember(USER, 'Someone', spy);
     expect(await enforceVoice({ channelId: 'vc1', member, guild }, guild, env)).toBe(false);
     expect(spy.calls).toEqual([]);
+  });
+});
+
+describe('a message in another language', () => {
+  const realFetch = globalThis.fetch;
+
+  const withKey = (): void => {
+    captureRuntime({
+      tryResolve: (token: symbol) =>
+        token === Symbol.for('core.Secrets')
+          ? { get: (key: string) => (key === 'SARVAM_API_KEY' ? 'sk-test' : undefined), has: () => true }
+          : undefined,
+    });
+  };
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    captureRuntime({ tryResolve: () => undefined });
+  });
+
+  test('is rendered in English by gemma4 and then hits the same tier rules', async () => {
+    withKey();
+    globalThis.fetch = (async (url: string) => {
+      if (String(url).includes('/v2/chat/completions')) {
+        return {
+          ok: true,
+          json: async () => ({
+            choices: [
+              { message: { content: '{"language":"Turkish","english":"you bad person"}' } },
+            ],
+          }),
+        };
+      }
+      return { ok: false, status: 404 };
+    }) as unknown as typeof fetch;
+
+    const { env, spy } = envWith();
+    env.lists.banword.push('bad');
+    const guild = fakeGuild(GUILD, spy);
+    const member = fakeMember(USER, 'Someone', spy);
+    const result = await moderateMessage(
+      fakeMessage('sen kötü bir insansın', member, guild, spy),
+      env,
+    );
+    expect(result.deleted).toBe(true);
+    expect(result.heat).toBe(20);
+    expect(result.hits.map((hit) => hit.word)).toEqual(['bad']);
+  });
+
+  test('the English scan runs first and costs no call when it hits', async () => {
+    withKey();
+    let called = 0;
+    globalThis.fetch = (async () => {
+      called += 1;
+      return { ok: false, status: 404 };
+    }) as unknown as typeof fetch;
+    const { env, spy } = envWith();
+    env.lists.banword.push('bad');
+    const guild = fakeGuild(GUILD, spy);
+    const member = fakeMember(USER, 'Someone', spy);
+    const result = await moderateMessage(fakeMessage('you bad person', member, guild, spy), env);
+    expect(result.heat).toBe(20);
+    expect(called).toBe(0);
+  });
+
+  test('with no key the message passes as it always did — no call, no charge', async () => {
+    captureRuntime({ tryResolve: () => undefined });
+    let called = 0;
+    globalThis.fetch = (async () => {
+      called += 1;
+      return { ok: false, status: 404 };
+    }) as unknown as typeof fetch;
+    const { env, spy } = envWith();
+    env.lists.banword.push('bad');
+    const guild = fakeGuild(GUILD, spy);
+    const member = fakeMember(USER, 'Someone', spy);
+    const result = await moderateMessage(
+      fakeMessage('sen kötü bir insansın', member, guild, spy),
+      env,
+    );
+    expect(result.hits).toEqual([]);
+    expect(called).toBe(0);
   });
 });
