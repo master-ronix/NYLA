@@ -194,22 +194,27 @@ async function applyMuteDecision(
 
 /** Tell the member, privately if possible and in the channel if not. */
 async function warn(
+  member: MemberLike | undefined,
+  author: { send?(payload: unknown): Promise<unknown> } | undefined,
   channel: { send?(payload: unknown): Promise<unknown> } | undefined,
   settings: NylaSettings,
   lines: readonly string[],
 ): Promise<void> {
   if (!settings.warnMember) return;
-  // THE MAIN BOT NEVER SENDS A DIRECT MESSAGE.
+  // A TRIGGERED RESPONSE IN DM IS ALLOWED — on every profile, every tier, every module.
   //
-  // Ban 3 of the Ban Registry (ADR-002, D-1.7) is absolute: "The main bot MUST NOT send unsolicited direct
-  // messages — the prohibition is complete, and there is no tier exception", and the non-goals put the
-  // replacement in the same sentence: "the permission-denied and error paths issue their formal notice
-  // frames in-channel instead". NYLA runs on the main bot's application, so a DM from NYLA is a DM from the
-  // main bot — the marketplace review layer rejects a submission that does it.
+  // UR-20261227-329 (the owner's correction of 2026-12-27): what is gated is `dm.in`, accepting commands
+  // in a DM, and it is gated on the main profile. `dm.out` — answering an action the module handled with
+  // a direct message — is never gated. NYLA's warning is a triggered, action-based response: the member
+  // broke a rule, and NYLA answers it. So the DM is the first surface, and the channel notice is the
+  // fallback when the member's DMs are closed.
   //
-  // So the warning goes to the channel the member just spoke in, and is taken back after ten seconds: the
-  // member is told, the channel is not left with a permanent mark against them.
+  // The payload is the standard grammar, not the notice grammar: the identity band, the accent, the rule.
+  // The DM grammar's footer carries the build id and the assigned module id, which only the core knows —
+  // a module cannot render them (UR-20261227-329 §8.4).
   const payload = framed('Nyla', lines, ACCENT_VIOLATION);
+  const delivered = (await sendDirect(member, payload)) || (await sendDirect(author, payload));
+  if (delivered) return;
   await sendAndRetract(channel, payload);
 }
 
@@ -250,7 +255,7 @@ export async function moderateMessage(message: MessageLike, env: ModerationEnv):
     violations = recorded.standing.violations;
     muted = recorded.standing.muted;
     await applyMuteDecision(member, guild, recorded.decision, settings);
-    await warn(message.channel, settings, [
+    await warn(member, author, message.channel, settings, [
       `**NYLA — your display name was flagged.**`,
       `The name "${name}" contains a word this server filters (${nickTier}).`,
       `Heat: ${heat} · Violations: ${violations}`,
@@ -295,7 +300,7 @@ export async function moderateMessage(message: MessageLike, env: ModerationEnv):
     violations = recorded.standing.violations;
     muted = recorded.standing.muted;
     await applyMuteDecision(member, guild, recorded.decision, settings);
-    await warn(message.channel, settings, [
+    await warn(member, author, message.channel, settings, [
       `**NYLA — a word in your message was flagged.**`,
       `"${mask(hit.word)}" is filtered here (${hit.tier}).`,
       `Heat: ${heat} · Violations: ${violations}`,
@@ -331,9 +336,13 @@ export async function moderateNickname(
 
   const recorded = await env.service.record(guild.id, member.id, ['nickname']);
   await applyMuteDecision(member, guild, recorded.decision, env.settings);
-  // A nickname change carries NO channel, and the main bot may not open a DM (Ban 3) — so there is no
-  // surface to warn on here. The member is told the next time they speak, where the message path warns in
-  // the channel they spoke in.
+  // A nickname change carries no channel, so the DM is the only surface — and a triggered response in DM
+  // is allowed on every profile (UR-20261227-329).
+  await warn(member, member.user, undefined, env.settings, [
+    `**NYLA — your display name was flagged.**`,
+    `The name "${name}" contains a word this server filters (${tier}).`,
+    `Heat: ${recorded.standing.heat} · Violations: ${recorded.standing.violations}`,
+  ]);
   await logViolation(guild, env.settings, {
     title: 'Violation detected · display name',
     userId: member.id,
@@ -374,7 +383,7 @@ export async function enforceVoice(
   if (flagged) {
     const recorded = await env.service.record(guild.id, member.id, ['nickname']);
     await applyMuteDecision(member, guild, recorded.decision, env.settings);
-    await warn(after?.channel ?? undefined, env.settings, [
+    await warn(member, member.user, after?.channel ?? undefined, env.settings, [
       `**NYLA — you were removed from voice.**`,
       `Your display name "${name}" contains a word this server filters.`,
       `Heat: ${recorded.standing.heat} · Violations: ${recorded.standing.violations}`,

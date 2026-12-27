@@ -196,17 +196,24 @@ structurally; nothing in this repository can prove the API accepts what they bui
   one toggle), `/badword`, `/banword`, `/softword` (paginated lists with an add control and a red delete
   control beside every word), `/pardon` (the renamed reset). Thirteen component handlers, eleven emoji drawn
   for the module. **Breaking:** the four `nyla-*` commands are gone.
-- **3.4.0** — the grammar, the spoiler, and the DM ban.
+- **3.5.0** — the triggered DM response is back, and it is allowed.
+  The owner's correction of the DM and voice policy (`UR-20261227-329` in the Dumby corpus): what is
+  gated is **`dm.in`** — accepting commands in a DM — and it is gated on the **main profile**. A
+  **triggered, action-based response in DM (`dm.out`) is never gated**: allowed on every profile, every
+  tier, every module. NYLA's warning is exactly that — the member broke a rule and NYLA answers it — so
+  the DM is the first surface again, with the channel notice as the fallback when the member's DMs are
+  closed. The payload is the standard grammar (identity band, accent, rule), not the notice grammar; the
+  DM grammar's footer carries the build id and the assigned module id, which only the core knows.
+  3.4.0 had removed the DM on the old Ban 3 reading — that reading was wrong and this is its correction.
+- **3.4.0** — the grammar, the spoiler, and the DM ban (superseded by 3.5.0).
   - **Every surface NYLA composes carries the standard grammar.** A DM, a channel notice and a webhook card
     are not renderer renders, so the band is NYLA's to add: the identity band (`createTitleBlock`, the SDK
     helper the Renderer itself uses), a separator, then the content, inside the module's accent. Until now
     all three were `notice()` — no band, no accent, no footer, which is the notice grammar.
   - **The mask is a Discord spoiler** (`||gamble||`), not `******`, which Discord parsed as markdown and
     rendered as `**`. A pipe inside a word is replaced so it cannot close the spoiler early.
-  - **NYLA sends no direct messages.** Ban 3 of the Ban Registry (ADR-002, D-1.7): the main bot never sends
-    an unsolicited DM, and the notice paths answer in-channel instead. NYLA runs on the main bot's
-    application, so the warning is now a channel notice, framed, taken back after 10 s. A nickname change
-    carries no channel, so that path warns the next time the member speaks.
+  - ~~**NYLA sends no direct messages.**~~ — **wrong, and reversed in 3.5.0.** The DM is a triggered
+    response (`dm.out`), which the owner's correction of 2026-12-27 allows on every profile.
 - **3.3.1** — after the first live run of the message path.
   - **One violation per matched word, at the mildest tier that lists it.** `scanText` charged every tier
     holding the word, so a word in both `badword` and `banword` was billed twice for one message — 10 then
