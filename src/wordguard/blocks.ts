@@ -23,12 +23,9 @@ export interface RenderCtx {
   readonly invokerId: string;
 }
 
-/** The five word lists NYLA keeps: the three that charge heat, and the two that decide what never does. */
-export type TierId = 'softword' | 'badword' | 'banword' | 'whitelist' | 'regex';
-
 /** The three word lists NYLA moderates, and the one line that says what each costs. */
 export interface TierMeta {
-  readonly id: TierId;
+  readonly id: 'softword' | 'badword' | 'banword';
   readonly label: string;
   /** One word, for a sentence: "Add a bad word". */
   readonly noun: string;
@@ -37,32 +34,11 @@ export interface TierMeta {
   readonly code: string;
 }
 
-/**
- * Five tiers, in the order the scanner walks them.
- *
- * The three word tiers charge heat. `whitelist` and `regex` are the other two the scanner already reads —
- * a whitelisted token is never a hit at any tier, and a regex pattern is matched against the normalised
- * text — but until 3.6.0 they had no command and no panel, so a guild could neither see nor edit them.
- */
 export const TIERS: readonly TierMeta[] = [
   { id: 'softword', label: 'Soft words', noun: 'soft word', note: 'nudged, never deleted', code: 's' },
   { id: 'badword', label: 'Bad words', noun: 'bad word', note: 'the message is deleted', code: 'b' },
   { id: 'banword', label: 'Ban words', noun: 'ban word', note: 'obfuscation is caught too', code: 'n' },
-  { id: 'whitelist', label: 'Whitelist', noun: 'whitelist entry', note: 'a listed word is never a violation', code: 'w' },
-  { id: 'regex', label: 'Regex', noun: 'pattern', note: 'a pattern matched against the message', code: 'r' },
 ];
-
-/**
- * How one word is shown in its list.
- *
- * A word is bold in the panel — `**word**` — except in the regex tier, where the entry is a PATTERN:
- * `b[a-z]d`, `a.*b`. Bold would let Discord read the pattern's own `*` and `_` as emphasis, so a pattern is
- * a code span instead, and a backtick inside it is replaced because it would close the span.
- */
-export function wordText(tier: TierMeta, word: string): string {
-  if (tier.id !== 'regex') return `**${word}**`;
-  return `\`${word.replace(/`/g, 'ˋ')}\``;
-}
 
 export function tierOf(id: string): TierMeta | undefined {
   return TIERS.find((tier) => tier.id === id);
@@ -184,7 +160,7 @@ export function tierBlocks(
     const index = from + offset;
     blocks.push({
       kind: 'section',
-      content: wordText(tier, word),
+      content: `**${word}**`,
       accessory: button({
         customId: deleteCustomId(inv, tier, index, word, current),
         style: 4,

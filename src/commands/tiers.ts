@@ -45,11 +45,6 @@ function tierCommand(tier: TierMeta): CommandDeclaration {
   });
 }
 
-/**
- * One command per tier, built from TIERS.
- *
- * Until 3.6.0 this file named three commands by index, so the whitelist and the regex tier — both of which
- * the scanner reads and the store keeps — had no command at all. The list is the same list the panels and
- * the scanner use, so a tier cannot exist in one place and not the others.
- */
-export const tierCommands: readonly CommandDeclaration[] = TIERS.map((tier) => tierCommand(tier));
+export const softwordCommand = tierCommand(TIERS[0] as TierMeta);
+export const badwordCommand = tierCommand(TIERS[1] as TierMeta);
+export const banwordCommand = tierCommand(TIERS[2] as TierMeta);

@@ -191,7 +191,7 @@ export class NylaService {
     };
   }
 
-  /** Forget a member: heat, violations and the mute flag, as `/pardon` does. */
+  /** Forget a member: heat, violations and the mute flag, as `/nyla-reset` does. */
   async reset(guildId: string, userId: string): Promise<void> {
     await this.serialise(`heat:${guildId}:${userId}`, () => this.store.reset(guildId, userId));
   }
@@ -216,7 +216,7 @@ export class NylaService {
     if (!(tier === 'softword' || tier === 'badword' || tier === 'banword' || tier === 'whitelist' || tier === 'regex')) {
       return 'invalid-tier';
     }
-    const word = tier === 'regex' ? rawWord.trim() : rawWord.trim().toLowerCase();
+    const word = rawWord.trim().toLowerCase();
     if (word.length === 0 || word.length > MAX_WORD_LENGTH) return 'invalid-word';
     if (tier === 'regex') {
       try {
@@ -233,7 +233,7 @@ export class NylaService {
     return 'added';
   }
 
-  /** The words of one tier, for that tier's word-list page. */
+  /** The words of one tier, for `/nyla-status` and the wordlist page. */
   async listTier(guildId: string, tier: WordTier): Promise<readonly string[]> {
     return this.store.wordsFor(guildId, tier);
   }

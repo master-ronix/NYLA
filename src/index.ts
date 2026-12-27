@@ -6,10 +6,9 @@ import type {
   SwastikModule,
 } from '@quixotic_mnemonics/swastik';
 import { wordguardCommand } from './commands/wordguard.js';
-import { tierCommands } from './commands/tiers.js';
-import { heatCommand } from './commands/heat.js';
+import { badwordCommand, banwordCommand, softwordCommand } from './commands/tiers.js';
 import { pardonCommand } from './commands/pardon.js';
-import { heatPage, pardonPage, tierPages, wordguardPage } from './pages/nyla.pages.js';
+import { badwordPage, banwordPage, pardonPage, softwordPage, wordguardPage } from './pages/nyla.pages.js';
 import { nylaEvents, type ModuleEventHandler } from './events/nyla.events.js';
 import { nylaComponents, type NylaComponentHandler } from './components/nyla.components.js';
 import { captureRuntime, hasDatabase, repository } from './lib/runtime.js';
@@ -40,11 +39,18 @@ export interface NylaModule extends SwastikModule {
  */
 export const commands: readonly CommandDeclaration[] = [
   wordguardCommand,
-  ...tierCommands,
-  heatCommand,
+  badwordCommand,
+  banwordCommand,
+  softwordCommand,
   pardonCommand,
 ];
-export const pages: readonly ModulePage[] = [...tierPages, wordguardPage, heatPage, pardonPage];
+export const pages: readonly ModulePage[] = [
+  wordguardPage,
+  badwordPage,
+  banwordPage,
+  softwordPage,
+  pardonPage,
+];
 export const events: readonly ModuleEventHandler[] = nylaEvents;
 export const components: readonly NylaComponentHandler[] = nylaComponents;
 export const manifest = manifestJson as unknown as ModuleManifest;

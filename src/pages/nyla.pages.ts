@@ -5,7 +5,7 @@
  * asks the module for its page directly (a re-render, the dashboard, a page opened without the command).
  * They build the same blocks from the same stored state, so the two paths cannot disagree.
  */
-import { definePage, type ModulePage, type ModulePageContext } from '@quixotic_mnemonics/swastik';
+import { definePage, type ModulePageContext } from '@quixotic_mnemonics/swastik';
 import { DEFAULT_SETTINGS } from '../config.js';
 import { heatStore, settingsFor } from '../lib/runtime.js';
 import { TIERS, tierBlocks, wordguardBlocks, type RenderBlock, type TierMeta } from '../wordguard/blocks.js';
@@ -67,13 +67,9 @@ function tierPage(tier: TierMeta) {
   });
 }
 
-/**
- * One page per tier, from the same TIERS list the commands and the scanner read.
- *
- * Three pages were named by index here until 3.6.0, so the whitelist and regex tiers had no page either —
- * and a command whose page does not exist is a command the host cannot re-render.
- */
-export const tierPages: readonly ModulePage[] = TIERS.map((tier) => tierPage(tier));
+export const softwordPage = tierPage(TIERS[0] as TierMeta);
+export const badwordPage = tierPage(TIERS[1] as TierMeta);
+export const banwordPage = tierPage(TIERS[2] as TierMeta);
 
 /** `/pardon` answers privately, so its page carries no density — a private card has none. */
 export const pardonPage = definePage({
@@ -85,22 +81,6 @@ export const pardonPage = definePage({
         {
           kind: 'text',
           content: '-# `/pardon member:@member` clears a member’s heat and lifts their quarantine role.',
-        },
-      ],
-      'D',
-    ),
-});
-
-/** `/heat` answers privately, so its page carries no density either. */
-export const heatPage = definePage({
-  id: 'heat',
-  render: async () =>
-    body(
-      [
-        { kind: 'text', content: '**Heat**' },
-        {
-          kind: 'text',
-          content: '-# `/heat member:@member` shows a member’s heat, violations and quarantine state.',
         },
       ],
       'D',
