@@ -204,12 +204,19 @@ export async function chat(
         | { choices?: Array<{ message?: { content?: string }; finish_reason?: string }> }
         | undefined;
       const choice = body?.choices?.[0];
-      const content = choice?.message?.content;
+      const message = choice?.message as
+        | { content?: string | null; reasoning_content?: string | null }
+        | undefined;
+      const content = message?.content;
       if (typeof content !== 'string' || content === '') {
         // A 200 whose body carried no text was silent: say what the reply DID carry (2026-12-29).
+        // `reasoning` is the length of the model's thinking trace — the budget a reasoning model
+        // spends before it writes anything (2026-12-29: finish=length with 500 tokens, no content).
+        const reasoning =
+          typeof message?.reasoning_content === 'string' ? message.reasoning_content.length : 0;
         logInfo(
           `nyla-sarvam-empty-reply model=${model} status=${response.status} ` +
-            `finish=${String(choice?.finish_reason ?? '-')} bytes=${response.text.length}`,
+            `finish=${String(choice?.finish_reason ?? '-')} bytes=${response.text.length} reasoning=${reasoning}`,
         );
         return undefined;
       }
@@ -238,7 +245,8 @@ export async function translateToEnglish(
       'English, return it unchanged. Reply with JSON only: ' +
       '{"language":"<language name>","english":"<the English text>"}.',
     text.slice(0, 1500),
-    300,
+    // A 1500-character message needs more than 300 tokens to re-emit as JSON (2026-12-29).
+    800,
   );
   if (raw === undefined) return undefined;
   const json = readJson(raw);
@@ -263,7 +271,9 @@ export async function summariseReport(transcript: string): Promise<AiSummary | u
       '{"summary":"<2-3 sentences>","confidence":<0 to 1>}. Confidence is how sure you are that ' +
       'the reported message breaks a rule.',
     transcript.slice(0, 6000),
-    500,
+    // 500 WAS TOO FEW (2026-12-29): sarvam-105b spent the budget on its own reasoning and returned
+    // finish=length with no text at all — the card carried no AI context.
+    2000,
   );
   if (raw === undefined) return undefined;
   const json = readJson(raw);

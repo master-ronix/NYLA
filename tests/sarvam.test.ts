@@ -135,8 +135,14 @@ describe('summariseReport — sarvam-105b', () => {
     }));
     const summary = await summariseReport('REPORTED MEMBER: hello');
     expect(summary).toEqual({ summary: 'Two members argued.', confidence: 0.82 });
-    const body = JSON.parse(String(calls[0]?.init?.body)) as { model: string };
+    const body = JSON.parse(String(calls[0]?.init?.body)) as {
+      model: string;
+      max_tokens?: number;
+    };
     expect(body.model).toBe('sarvam-105b');
+    // 500 was too few: the model spent it on its own reasoning and returned finish=length with no
+    // text (2026-12-29). The summary call must ask for room to reason AND write the JSON.
+    expect(body.max_tokens ?? 0).toBeGreaterThanOrEqual(1500);
   });
 
   test('an empty transcript is not sent', async () => {
