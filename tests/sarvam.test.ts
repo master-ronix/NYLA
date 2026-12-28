@@ -214,3 +214,21 @@ describe('the diagnostics', () => {
     expect(logged[0]).toContain('finish=length');
   });
 });
+
+describe('the translation prompt', () => {
+  test('asks for the MEANING in any language and names a romanised word like jua', async () => {
+    stubFetch(() => ({
+      choices: [{ message: { content: '{"language":"Hindi","english":"gambling"}' } }],
+    }));
+    const out = await translateToEnglish('जुआ');
+    expect(out?.english).toBe('gambling');
+    const body = JSON.parse(String(calls[0]?.init?.body)) as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const system = body.messages.find((m) => m.role === 'system')?.content ?? '';
+    expect(system).toContain('MEANING');
+    expect(system).toContain('jua');
+    expect(system.toLowerCase()).toContain('any language');
+    expect(system.toLowerCase()).toContain('any script');
+  });
+});

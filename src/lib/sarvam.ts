@@ -254,11 +254,13 @@ export async function translateToEnglish(
   if (text.trim() === '') return undefined;
   const raw = await chat(
     'gemma4',
-    'You translate Discord messages into English for a word-list check. Keep the original meaning, ' +
-      'intent, tone and any insults or slurs exactly — never soften, censor or explain them. ' +
-      'TRANSLATE THE MEANING, NOT THE SOUND: a Hindi word for gambling is "gambling", never the ' +
-      'transliteration "satta"; "जुआ" is "gambling", "सट्टा" is "betting". If the message is already ' +
-      'English, return it unchanged. Reply with ONE JSON object and nothing else: ' +
+    'You render a Discord message into English for a word-list check. TRANSLATE THE MEANING, never ' +
+      'the sound, for ANY language and ANY script — Hindi, Urdu, Punjabi, Bengali, Chinese, Russian, ' +
+      'Mongolian, Irish, Hebrew, Arabic and every other. A word written in Latin letters can still be ' +
+      'another language: "jua" and "satta" are Hindi for gambling and render as "gambling", never as ' +
+      'the transliteration. Keep every insult, slur, threat or sexual word exactly as strong as the ' +
+      'original — never soften, censor or explain it. Only a message that is genuinely English is ' +
+      'returned unchanged. Reply with ONE JSON object and nothing else: ' +
       '{"language":"<language name>","english":"<the English text>"}.',
     text.slice(0, 1500),
     // A 1500-character message needs more than 300 tokens to re-emit as JSON (2026-12-29).
