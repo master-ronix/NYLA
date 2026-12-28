@@ -195,6 +195,7 @@ export async function chat(
   system: string,
   user: string,
   maxTokens = 400,
+  timeoutMs: number = CALL_TIMEOUT_MS,
 ): Promise<string | undefined> {
   const key = sarvamApiKey();
   if (key === undefined) return undefined;
@@ -236,7 +237,7 @@ export async function chat(
       }
       return content;
     })(),
-    CALL_TIMEOUT_MS,
+    timeoutMs,
   );
   return reply;
 }
@@ -265,6 +266,9 @@ export async function translateToEnglish(
     text.slice(0, 1500),
     // A 1500-character message needs more than 300 tokens to re-emit as JSON (2026-12-29).
     800,
+    // A translation on the message path may take longer than a summary — 8 s was the ceiling for
+    // every call, and a slow answer there is a message that is never checked (2026-12-29).
+    15_000,
   );
   if (raw === undefined) return undefined;
   const json = readJson(raw);
@@ -296,10 +300,15 @@ export async function translateToEnglish(
     logInfo(`nyla-sarvam-unparsed model=gemma4 bytes=${raw.length}`);
     return undefined;
   }
-  return {
-    english,
-    language: typeof language === 'string' && language !== '' ? language : 'unknown',
-  };
+  const languageName = typeof language === 'string' && language !== '' ? language : 'unknown';
+  // SAY WHAT THE TRANSLATION DID (2026-12-29): without this the operator cannot tell a call that
+  // never ran from a rendering the word lists did not match.
+  logInfo(
+    `nyla-translation model=gemma4 language=${languageName} changed=${
+      english.trim().toLowerCase() === text.trim().toLowerCase() ? 'no' : 'yes'
+    } bytes=${raw.length}`,
+  );
+  return { english, language: languageName };
 }
 
 /**

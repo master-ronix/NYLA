@@ -16,11 +16,32 @@ const FOLDED: ReadonlyMap<string, string> = (() => {
   return map;
 })();
 
+/**
+ * Look-alikes from other scripts and the small-cap block (2026-12-29).
+ *
+ * "gаmble" with a Cyrillic а, or "ɢᴀᴍʙʟᴇ" in small caps, is a different word to a codepoint compare and
+ * the same word to a reader. NFKD already folds the fullwidth and mathematical forms; these blocks have
+ * no compatibility decomposition, so they are mapped here.
+ */
+const CONFUSABLES: ReadonlyMap<string, string> = new Map<string, string>([
+  // Cyrillic
+  ['а', 'a'], ['в', 'b'], ['е', 'e'], ['к', 'k'], ['м', 'm'], ['н', 'h'], ['о', 'o'], ['р', 'p'],
+  ['с', 'c'], ['т', 't'], ['у', 'y'], ['х', 'x'], ['і', 'i'], ['ј', 'j'], ['ѕ', 's'], ['ԁ', 'd'],
+  ['ӏ', 'l'], ['ɡ', 'g'],
+  // Greek
+  ['α', 'a'], ['β', 'b'], ['ε', 'e'], ['η', 'n'], ['ι', 'i'], ['κ', 'k'], ['ν', 'v'], ['ο', 'o'],
+  ['ρ', 'p'], ['τ', 't'], ['υ', 'u'], ['χ', 'x'],
+  // small caps
+  ['ᴀ', 'a'], ['ʙ', 'b'], ['ᴄ', 'c'], ['ᴅ', 'd'], ['ᴇ', 'e'], ['ꜰ', 'f'], ['ɢ', 'g'], ['ʜ', 'h'],
+  ['ɪ', 'i'], ['ᴊ', 'j'], ['ᴋ', 'k'], ['ʟ', 'l'], ['ᴍ', 'm'], ['ɴ', 'n'], ['ᴏ', 'o'], ['ᴘ', 'p'],
+  ['ʀ', 'r'], ['ᴛ', 't'], ['ᴜ', 'u'], ['ᴠ', 'v'], ['ᴡ', 'w'], ['ʏ', 'y'], ['ᴢ', 'z'],
+]);
+
 /** Lowercase, fold look-alikes, strip combining marks, and drop custom-emoji syntax. */
 export function normalise(input: string): string {
   let out = input.toLowerCase().normalize('NFKD');
   out = out.replace(/[\u0300-\u036f]/g, ''); // combining marks left by NFKD
-  out = [...out].map((ch) => FOLDED.get(ch) ?? ch).join('');
+  out = [...out].map((ch) => FOLDED.get(ch) ?? CONFUSABLES.get(ch) ?? ch).join('');
   out = out.replace(/<a?:[a-z0-9_]+:\d+>/g, ' '); // <:name:id> custom emoji
   out = out.replace(/:[a-z0-9_+-]+:/g, ' '); // :name: shortcode
   return out;

@@ -51,18 +51,22 @@ afterEach(() => {
 });
 
 describe('the context transcript', () => {
-  test('carries the channel’s last ten messages before the report, and the reported message last', async () => {
+  test('carries the reported member’s previous ten messages and the reported message last', async () => {
     const transcript = await surroundingTranscript(reported());
     const lines = transcript.split('\n');
     expect(lines[lines.length - 1]).toBe('REPORTED MESSAGE: the reported message');
-    const context = lines.filter((line) => !line.startsWith('REPORTED MESSAGE:'));
-    expect(context).toHaveLength(10);
-    // the ten most recent before the report, in order — the whole room, not one author
-    expect(context[0]).toBe('REPORTED MEMBER: message 20');
-    expect(context[context.length - 1]).toBe('OTHER MEMBER: message 29');
+    const own = lines.filter((line) => line.startsWith('REPORTED MEMBER:'));
+    expect(own).toHaveLength(10);
+    expect(own[own.length - 1]).toBe('REPORTED MEMBER: message 28');
   });
 
-  test('a reply adds the replied-to message and labels its author', async () => {
+  test('another member’s messages are left out — only the violator’s context is read', async () => {
+    const transcript = await surroundingTranscript(reported());
+    expect(transcript).not.toContain('OTHER MEMBER');
+    expect(transcript.split('\n').filter((line) => line.startsWith('REPLIED-TO'))).toHaveLength(0);
+  });
+
+  test('a reply brings the replied-to message and that member’s previous messages in', async () => {
     const transcript = await surroundingTranscript(
       reported({
         referencedMessage: { id: pad(29), content: 'the earlier message', author: { id: OTHER } },
@@ -192,7 +196,7 @@ describe('readReportAi', () => {
 describe('robust context and the media meaning', () => {
   const THIRD = '200000000000000003';
 
-  test('the transcript carries the other members’ lines and the replied-to message', async () => {
+  test('a bystander is left out; a reply brings that member in', async () => {
     const transcript = await surroundingTranscript({
       id: '004',
       content: 'reported',
@@ -208,7 +212,8 @@ describe('robust context and the media meaning', () => {
         },
       },
     });
-    expect(transcript).toContain('OTHER MEMBER: hey');
+    expect(transcript).not.toContain('hey');
+    expect(transcript).toContain('REPORTED MEMBER: hi');
     expect(transcript).toContain('REPLIED-TO MEMBER: what');
     expect(transcript).toContain('REPLIED-TO MESSAGE: what');
   });

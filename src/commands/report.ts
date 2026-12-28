@@ -185,7 +185,7 @@ export function reportCard(
   }
 
   if (ai.context !== undefined) {
-    lines.push(`**AI context** · ${ai.context.summary}\n${confidenceLine(ai.context.confidence)}`);
+    lines.push(`**Context** · ${ai.context.summary}\n${confidenceLine(ai.context.confidence)}`);
   }
   if (ai.vision !== undefined) lines.push(`**Image text** · ${clip(ai.vision, 400)}`);
   if (ai.imageWords !== undefined) lines.push(`**Words in the image** · ${ai.imageWords}`);
@@ -446,7 +446,7 @@ const execute = async (
     [
       `**Reported message** · <@${authorId}>${channelId === '' ? '' : `  ·  <#${channelId}>`}`,
       '**Give a reason** — why does this break the community guidelines?',
-      '-# Press the button and write one or two sentences. A moderator reads it, and the AI summary is written with it.',
+      '-# Press the button and write one or two sentences. A moderator reads it, and a summary is written with it.',
     ],
     ACCENT_REPORT,
     {

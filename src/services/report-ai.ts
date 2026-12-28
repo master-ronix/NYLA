@@ -82,16 +82,15 @@ function maskWord(word: string): string {
 }
 
 /**
- * The transcript the context model reads (3.9.0).
+ * The transcript the context model reads (3.10.0).
  *
- * THE CONVERSATION, NOT A SAMPLE (2026-12-29). The first version picked ten messages of the reported
- * member and ten of the member they replied to, and left the rest of the room out — a summary of a
- * conversation nobody else was in. This is a WINDOW: the channel's last `contextMessages` messages
- * before the reported message, the reported message itself, the next few messages after it (the
- * replies), the message it replied to, the reporter's own reason, and each line's attachments.
+ * WHOSE CONTEXT (2026-12-29). The reported member's own previous `contextMessages` messages, the
+ * reported message, the reporter's reason — and the OTHER member's context ONLY when the reported
+ * message is a reply: then the replied-to message and that member's previous messages go in too.
+ * The channel-wide window the previous version carried pulled in bystanders the report is not about,
+ * and the summary named them ("Jua, Satta, and others") instead of the violator.
  *
- * `readReportAi` appends the media text (an image's text, a voice transcript) to the same transcript,
- * so the context summary reads the whole picture, not only the typing.
+ * `readReportAi` appends the media text (an image's text, a voice transcript) to the same transcript.
  */
 export async function surroundingTranscript(
   message: ReportAiMessage,
@@ -104,41 +103,33 @@ export async function surroundingTranscript(
   if (typeof fetchMessages !== 'function' || messageId === '') return '';
   const depth = Math.min(25, Math.max(1, Math.round(contextMessages)));
 
-  let before: unknown;
+  let fetched: unknown;
   try {
-    before = await fetchMessages.call(channel?.messages, {
-      limit: Math.min(100, Math.max(depth * 3, 20)),
+    fetched = await fetchMessages.call(channel?.messages, {
+      limit: Math.min(100, Math.max(depth * 4, 40)),
       before: messageId,
     });
   } catch {
     return '';
   }
-  let after: unknown = [];
-  try {
-    after = await fetchMessages.call(channel?.messages, { limit: AFTER_CONTEXT, after: messageId });
-  } catch {
-    after = [];
-  }
 
   const byId = (a: ReportAiMessage, b: ReportAiMessage): number =>
     (a.id ?? '') < (b.id ?? '') ? -1 : 1;
-  const history = items<ReportAiMessage>(before)
+  const history = items<ReportAiMessage>(fetched)
     .filter((m) => typeof m.id === 'string' && m.id !== '' && m.id < messageId)
-    .sort(byId)
-    .slice(-depth);
-  const later = items<ReportAiMessage>(after)
-    .filter((m) => typeof m.id === 'string' && m.id !== '' && m.id > messageId)
-    .sort(byId)
-    .slice(0, AFTER_CONTEXT);
+    .sort(byId);
 
   const authorId = message.author?.id ?? '';
   const repliedAuthorId = message.referencedMessage?.author?.id;
+  const own = authorId === '' ? [] : history.filter((m) => m.author?.id === authorId).slice(-depth);
+  // ONLY A REPLY BRINGS ANOTHER MEMBER IN (2026-12-29).
+  const replied =
+    repliedAuthorId === undefined || repliedAuthorId === authorId
+      ? []
+      : history.filter((m) => m.author?.id === repliedAuthorId).slice(-depth);
+
   const who = (entry: ReportAiMessage): string =>
-    authorId !== '' && entry.author?.id === authorId
-      ? 'REPORTED MEMBER'
-      : repliedAuthorId !== undefined && entry.author?.id === repliedAuthorId
-        ? 'REPLIED-TO MEMBER'
-        : 'OTHER MEMBER';
+    authorId !== '' && entry.author?.id === authorId ? 'REPORTED MEMBER' : 'REPLIED-TO MEMBER';
   const line = (entry: ReportAiMessage): string => {
     const text = clip(entry.content ?? '', 240);
     const media = mediaNote(entry);
@@ -147,7 +138,12 @@ export async function surroundingTranscript(
   };
 
   const lines: string[] = [];
-  for (const entry of history) {
+  const seen = new Set<string>();
+  for (const entry of [...replied, ...own].sort(byId)) {
+    if (entry.id !== undefined) {
+      if (seen.has(entry.id)) continue;
+      seen.add(entry.id);
+    }
     const body = line(entry);
     if (body !== '') lines.push(`${who(entry)}: ${body}`);
   }
@@ -157,16 +153,11 @@ export async function surroundingTranscript(
   if (quoted !== '') lines.push(`REPLIED-TO MESSAGE: ${quoted}`);
   const reported = line(message);
   if (reported !== '') lines.push(`REPORTED MESSAGE: ${reported}`);
-  for (const entry of later) {
-    const body = line(entry);
-    if (body !== '') lines.push(`${who(entry)} (after): ${body}`);
-  }
   const trimmedReason = reason?.trim() ?? '';
   if (trimmedReason !== '') lines.push(`REPORTER'S REASON: ${clip(trimmedReason, 400)}`);
 
-  // No surrounding messages and no reason: the model is asked for CONTEXT, and the card already carries
-  // the reported message itself — a transcript of one line would buy a summary of nothing.
-  if (contextLines === 0 && later.length === 0 && trimmedReason === '') return '';
+  // No context of the violator and no reason: the card already carries the reported message itself.
+  if (contextLines === 0 && trimmedReason === '') return '';
   return lines.join('\n');
 }
 

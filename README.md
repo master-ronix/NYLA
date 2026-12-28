@@ -97,7 +97,7 @@ Components V2 message, not a rendered page: the renderer keeps the module banner
 drops only the band and the footer, so an ephemeral page comes back wearing the notice grammar *plus* a
 banner. `CommandPageData.message` is the sanctioned route for a private surface the module builds itself.
 
-## The AI reading — Sarvam
+## The reading — Sarvam
 
 Four Sarvam models, every one optional: with no key, nothing is called and NYLA behaves exactly as it did.
 
@@ -105,15 +105,15 @@ Four Sarvam models, every one optional: with no key, nothing is called and NYLA 
 |---|---|---|
 | `gemma4` | a message the English word lists did not catch | a literal English rendering, then the same tier rules |
 | `sarvam-105b` | a `/Report` | the context summary AND the media meaning — the only model NYLA summarises with (`SUMMARY_MODEL`) |
-| `sarvam-vision-v1` | a reported image | the text inside it (Document AI parse) |
+| `sarvam-vision-v1` | a reported image | the text inside it (a document parse) |
 | `saaras:v4` | a reported voice note | an English transcript, run through the word lists |
 
-**The context transcript (3.9.0).** A WINDOW of the channel, not a sample: the last `aiContextMessages`
-messages before the reported message (every author), the reported message, the next eight messages after it
-(the replies), the replied-to message's own text, the reporter's own reason, and each line's attachments
-(`[media: image]`). The image text and the voice transcript are appended to the same transcript
+**The context transcript (3.10.0).** The reported member's own previous `aiContextMessages` messages, the
+reported message, the reporter's reason, and each line's attachments (`[media: image]`). Another member's
+context is added ONLY when the reported message is a reply — then the replied-to message and that member's
+previous messages go in too. The image text and the voice transcript are appended to the same transcript
 (`REPORTED IMAGE TEXT`, `REPORTED VOICE TRANSCRIPT`), so the summary reads the whole message. One line per
-message, labelled `REPORTED MEMBER` / `REPLIED-TO MEMBER` / `OTHER MEMBER`.
+message, labelled `REPORTED MEMBER` / `REPLIED-TO MEMBER`.
 
 **The media meaning (3.8.0).** The vision text and the voice transcript are not only read out — `sarvam-105b`
 is asked what they MEAN in a moderation sense (what it shows, whether it reads as a violation, with a
@@ -210,15 +210,14 @@ Two things a webhook needs that are easy to miss, and both are load-bearing:
 | `deleteOnBadWord` `deleteOnBanWord` `deleteOnRegex` | `true` | which tiers delete the message |
 | `warnMember` | `true` | whether the member is told |
 | `reviewChannelId` | `null` | where `/Report` forwards a reported message, with Punish / Warn / Ignore |
-| `auditChannelId` | `null` | where the audit trail (a moderator's action, a setting change) goes; the log webhook when unset — on the **AI review & audit** panel (`/wordguard` → the `AI review & audit` row) |
-| `aiReviewEnabled` | `true` | the report card's AI reading; off means no model is called |
+| `auditChannelId` | `null` | where the audit trail (a moderator's action, a setting change) goes; the log webhook when unset |
+| `aiReviewEnabled` | `true` | the report card's reading; off means no model is called |
 | `aiContextMessages` | `10` | messages per member in the context transcript (1-25) |
 | `aiMediaScan` | `true` | scan the MEANING of media, not just its text |
 | `massReportThreshold` | `3` | distinct reporters on one message before NYLA deletes it; `0` = off, one reporter counts once |
 
-`/wordguard` carries six setting rows plus the **AI review & audit** row, which opens the sub-panel with the
-audit channel, AI review, AI context depth, media scan and mass report (and a Back row). Eleven rows on one
-page exceeded Discord's 40-component ceiling — `/wordguard` failed with MODULE_ERROR (2026-12-29).
+`/wordguard` carries all eleven rows on one page and no heading block: 11 sections are 33 components and the
+frame is 7 — exactly Discord's 40-component ceiling. A heading made it 41 and the page was refused (2026-12-29).
 
 ## Prerequisites — outside this repository
 
@@ -267,7 +266,7 @@ structurally; nothing in this repository can prove the API accepts what they bui
 
 ## Changelog
 
-- **3.7.0** — the Sarvam AI reading. `gemma4` renders a message the English word lists did not catch into
+- **3.7.0** — the Sarvam reading. `gemma4` renders a message the English word lists did not catch into
   English and the tier rules run over it; `sarvam-105b` summarises the conversation around a report (the
   reported member's previous ten messages, and the previous ten of the member they replied to) with a
   confidence; `sarvam-vision-v1` reads the text out of a reported image; `saaras:v4` transcribes a voice
