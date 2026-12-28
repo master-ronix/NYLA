@@ -17,7 +17,7 @@
  * NOTHING HERE THROWS. A moderation path that cannot reach a model still moderates: the call fails, the
  * caller gets `undefined`, and the report card carries what it had.
  */
-import { secret } from './runtime.js';
+import { httpPort, secret } from './runtime.js';
 
 /** The Sarvam API root. */
 const SARVAM_BASE = 'https://api.sarvam.ai';
@@ -46,6 +46,7 @@ declare const fetch: (
   status?: number;
   json?(): Promise<unknown>;
   blob?(): Promise<unknown>;
+  text?(): Promise<string>;
 }>;
 declare const FormData: new () => { append(name: string, value: unknown): void };
 declare const Blob: new (parts: unknown[], options?: { type?: string }) => unknown;
@@ -71,6 +72,62 @@ export function sarvamConfigured(): boolean {
 }
 
 /** Run a promise with a ceiling; a slow model is an absent answer, not a stalled handler. */
+/**
+ * One outbound HTTP call: through the core's `http` port when the host offers it, else `fetch`.
+ *
+ * A Whitebox cell's network namespace is closed (UR-20261227-332) — a bare `fetch` from a child-process
+ * cell never leaves the process, so every Sarvam call answered `undefined` and the report card carried
+ * no AI lines (2026-12-28). The port is the one egress; the deployment must allowlist the host
+ * (`WHITEBOX_HTTP_ALLOWLIST`). Returns `{ status, text }`, or `undefined` on any failure.
+ */
+async function requestText(
+  url: string,
+  init: { method: string; headers?: Record<string, string>; body?: string },
+): Promise<{ status: number; text: string } | undefined> {
+  const port = httpPort();
+  if (port !== undefined) {
+    try {
+      const result = (await port.request({
+        url,
+        method: init.method,
+        ...(init.headers === undefined ? {} : { headers: init.headers }),
+        ...(init.body === undefined ? {} : { body: init.body }),
+      })) as { status?: unknown; body?: unknown } | undefined;
+      const status = typeof result?.status === 'number' ? result.status : 0;
+      const text = typeof result?.body === 'string' ? result.body : '';
+      return { status, text };
+    } catch {
+      return undefined;
+    }
+  }
+  try {
+    const response = await fetch(url, {
+      method: init.method,
+      ...(init.headers === undefined ? {} : { headers: init.headers }),
+      ...(init.body === undefined ? {} : { body: init.body }),
+    });
+    // A Response carries `text()`; a stub that only offers `json()` is read through it.
+    const text =
+      (await response.text?.()) ??
+      (response.json === undefined ? '' : JSON.stringify(await response.json()));
+    // A real Response always states its status; a stub may carry only `ok`.
+    const status =
+      typeof response.status === 'number' ? response.status : response.ok === false ? 0 : 200;
+    return { status, text };
+  } catch {
+    return undefined;
+  }
+}
+
+/** The JSON a response text carries, or `undefined` when it is not JSON. */
+function parseJsonText(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
 async function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -129,7 +186,7 @@ export async function chat(
   if (key === undefined) return undefined;
   const reply = await within(
     (async () => {
-      const response = await fetch(`${SARVAM_BASE}/v2/chat/completions`, {
+      const response = await requestText(`${SARVAM_BASE}/v2/chat/completions`, {
         method: 'POST',
         headers: { 'api-subscription-key': key, 'content-type': 'application/json' },
         body: JSON.stringify({
@@ -142,8 +199,8 @@ export async function chat(
           temperature: 0,
         }),
       });
-      if (response.ok === false) return undefined;
-      const body = (await response.json?.()) as
+      if (response === undefined || response.status < 200 || response.status >= 300) return undefined;
+      const body = parseJsonText(response.text) as
         | { choices?: Array<{ message?: { content?: string } }> }
         | undefined;
       const content = body?.choices?.[0]?.message?.content;
@@ -238,19 +295,32 @@ export async function readImage(url: string): Promise<string | undefined> {
   if (key === undefined || url === '') return undefined;
   const jobId = await within(
     (async () => {
-      const form = new FormData();
-      form.append('source_url', url);
-      form.append('language', 'en-IN');
-      form.append('output_format', 'json');
-      form.append('model', 'sarvam-vision-v1');
-      const response = await fetch(`${SARVAM_BASE}/doc-ai/v1/job/parse`, {
+      // The form is text-only, so it is built as a multipart BODY STRING — the http port takes a string
+      // body, and a FormData object cannot cross a cell boundary (2026-12-28).
+      const boundary = `----nyla${Date.now().toString(16)}`;
+      const fields: Array<[string, string]> = [
+        ['source_url', url],
+        ['language', 'en-IN'],
+        ['output_format', 'json'],
+        ['model', 'sarvam-vision-v1'],
+      ];
+      const body = `${fields
+        .map(
+          ([name, value]) =>
+            `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`,
+        )
+        .join('')}--${boundary}--\r\n`;
+      const response = await requestText(`${SARVAM_BASE}/doc-ai/v1/job/parse`, {
         method: 'POST',
-        headers: { 'api-subscription-key': key },
-        body: form,
+        headers: {
+          'api-subscription-key': key,
+          'content-type': `multipart/form-data; boundary=${boundary}`,
+        },
+        body,
       });
-      if (response.ok === false) return undefined;
-      const body = (await response.json?.()) as { job_id?: string } | undefined;
-      return typeof body?.job_id === 'string' && body.job_id !== '' ? body.job_id : undefined;
+      if (response === undefined || response.status < 200 || response.status >= 300) return undefined;
+      const parsed = parseJsonText(response.text) as { job_id?: string } | undefined;
+      return typeof parsed?.job_id === 'string' && parsed.job_id !== '' ? parsed.job_id : undefined;
     })(),
     CALL_TIMEOUT_MS,
   );
@@ -260,12 +330,12 @@ export async function readImage(url: string): Promise<string | undefined> {
     await new Promise((resolve) => setTimeout(resolve, VISION_POLL_MS));
     const status = await within(
       (async () => {
-        const response = await fetch(`${SARVAM_BASE}/doc-ai/v1/job/${jobId}/status`, {
+        const response = await requestText(`${SARVAM_BASE}/doc-ai/v1/job/${jobId}/status`, {
           method: 'GET',
           headers: { 'api-subscription-key': key },
         });
-        if (response.ok === false) return undefined;
-        const body = (await response.json?.()) as { status?: string } | undefined;
+        if (response === undefined || response.status < 200 || response.status >= 300) return undefined;
+        const body = parseJsonText(response.text) as { status?: string } | undefined;
         return typeof body?.status === 'string' ? body.status : undefined;
       })(),
       CALL_TIMEOUT_MS,
@@ -276,12 +346,12 @@ export async function readImage(url: string): Promise<string | undefined> {
 
     const results = await within(
       (async () => {
-        const response = await fetch(`${SARVAM_BASE}/doc-ai/v1/job/${jobId}/results`, {
+        const response = await requestText(`${SARVAM_BASE}/doc-ai/v1/job/${jobId}/results`, {
           method: 'GET',
           headers: { 'api-subscription-key': key },
         });
-        if (response.ok === false) return undefined;
-        return (await response.json?.()) as unknown;
+        if (response === undefined || response.status < 200 || response.status >= 300) return undefined;
+        return parseJsonText(response.text);
       })(),
       CALL_TIMEOUT_MS,
     );

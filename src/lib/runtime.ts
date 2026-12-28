@@ -33,10 +33,16 @@ export interface ModuleSecretsSurface {
   has(key: string): boolean;
 }
 
+/** The outbound HTTP port a Whitebox cell exposes — the ONLY way out of a cell's closed network. */
+export interface HttpPortSurface {
+  request(input: unknown): Promise<unknown>;
+}
+
 interface Runtime {
   readonly db?: DbClientLike;
   readonly config?: ModuleConfigSurface;
   readonly secrets?: ModuleSecretsSurface;
+  readonly http?: HttpPortSurface;
 }
 
 let runtime: Runtime = {};
@@ -73,13 +79,27 @@ export function captureRuntime(container: unknown): void {
   const db = resolveFrom(container, DB_TOKEN) as DbClientLike | undefined;
   const config = resolveFrom(container, CONFIG_WRITER_TOKEN) as ModuleConfigSurface | undefined;
   const secrets = resolveFrom(container, SECRETS_TOKEN) as ModuleSecretsSurface | undefined;
+  // THE HTTP PORT (2026-12-28). A Whitebox cell's network namespace is closed, so a bare `fetch` from
+  // the Sarvam calls never leaves the child process — the core's `http` port is the one egress, and
+  // it is a plain member of the port object the hooks receive (`container.http.request`).
+  const httpCandidate = (container as { http?: { request?: unknown } } | undefined)?.http;
+  const http =
+    httpCandidate !== undefined && typeof httpCandidate.request === 'function'
+      ? (httpCandidate as HttpPortSurface)
+      : undefined;
   runtime = {
     ...(db !== undefined && db !== null && typeof db.knex === 'function' ? { db } : {}),
     ...(config !== undefined && config !== null ? { config } : {}),
     ...(secrets !== undefined && secrets !== null && typeof secrets.get === 'function'
       ? { secrets }
       : {}),
+    ...(http !== undefined ? { http } : {}),
   };
+}
+
+/** The core's outbound HTTP port, or `undefined` when this host offers none (the old in-process host). */
+export function httpPort(): HttpPortSurface | undefined {
+  return runtime.http;
 }
 
 /**

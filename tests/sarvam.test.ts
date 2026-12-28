@@ -145,3 +145,36 @@ describe('summariseReport — sarvam-105b', () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+describe('the outbound path', () => {
+  test('the http port answers instead of fetch when the host offers one (a cell network is closed)', async () => {
+    const requests: unknown[] = [];
+    captureRuntime({
+      tryResolve: (token: symbol) =>
+        token === Symbol.for('core.Secrets')
+          ? {
+              get: (key: string) => (key === 'SARVAM_API_KEY' ? 'sk-test' : undefined),
+              has: () => true,
+            }
+          : undefined,
+      http: {
+        request: async (input: unknown) => {
+          requests.push(input);
+          return {
+            status: 200,
+            body: JSON.stringify({ choices: [{ message: { content: 'via the port' } }] }),
+          };
+        },
+      },
+    });
+    stubFetch(() => {
+      throw new Error('fetch must not be called when the port answers');
+    });
+
+    const out = await chat('sarvam-105b', 'sys', 'user');
+    expect(out).toBe('via the port');
+    const first = requests[0] as { url?: string; method?: string };
+    expect(first.url).toContain('api.sarvam.ai/v2/chat/completions');
+    expect(first.method).toBe('POST');
+  });
+});
