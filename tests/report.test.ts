@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import { captureRuntime } from '../src/lib/runtime.js';
 import { nylaComponents, type NylaComponentHandler, type NylaInvocation } from '../src/components/nyla.components.js';
-import { mediaOf, reportCard, reportCommand, reviewCustomId } from '../src/commands/report.js';
+import { mediaOf, reasonCustomId, reportCard, reportCommand, reviewCustomId } from '../src/commands/report.js';
 import { manifest } from '../src/index.js';
 
 const INV = '1174286711497429046';
@@ -192,15 +192,27 @@ describe('what the review card carries', () => {
     expect(json).toContain('discord.com/channels');
   });
 
-  test('the three controls, in the order a moderator reads them', () => {
+  test('the three controls are icon-only, in the order a moderator reads them', () => {
     const card = reportCard(reportedMessage(), INV);
     const json = JSON.stringify(card);
-    expect(json).toContain('Punish');
-    expect(json).toContain('Warn');
-    expect(json).toContain('Ignore');
     expect(json).toContain(reviewCustomId(INV, 'p', AUTHOR, MESSAGE, CHANNEL));
     expect(json).toContain(reviewCustomId(INV, 'w', AUTHOR, MESSAGE, CHANNEL));
     expect(json).toContain(reviewCustomId(INV, 'i', AUTHOR, MESSAGE, CHANNEL));
+    // the generated glyphs, and no text label on the button
+    expect(json).toContain('"name":"nyla_punish"');
+    expect(json).toContain('"name":"nyla_warn"');
+    expect(json).toContain('"name":"nyla_ignore"');
+    expect(json).not.toContain('"label":"Punish"');
+  });
+
+  test('the reason rides the card, and the confidence is a dot — no numeric score', () => {
+    const card = reportCard(reportedMessage(), INV, {
+      context: { summary: 'A row.', confidence: 0.1 },
+    }, 'they are spamming a gambling site');
+    const json = JSON.stringify(card);
+    expect(json).toContain('**Reason** · they are spamming a gambling site');
+    expect(json).toContain(':nyla_conf_green:');
+    expect(json).not.toContain('confidence 0.10');
   });
 
   test('every control id is inside Discord’s 100 characters, even with 20-digit snowflakes', () => {
@@ -259,15 +271,38 @@ describe('/Report — the command', () => {
     expect(reportCommand.description).toBeUndefined();
   });
 
-  test('forwards the message to the review channel and answers the reporter privately', async () => {
+  test('asks for a reason privately, then files the report from the modal', async () => {
     const { guild, sent } = fakeGuild();
-    const answer = await run(guild);
+    const prompt = await run(guild);
+    // nothing is posted to the review channel yet — the reason comes first
+    expect(sent).toHaveLength(0);
+    const message = (prompt['message'] ?? {}) as { flags?: number };
+    expect(((message.flags ?? 0) & (1 << 6)) === 1 << 6).toBe(true);
+    expect(JSON.stringify(prompt)).toContain(reasonCustomId(INV, AUTHOR, MESSAGE, CHANNEL));
+
+    const modal = (await call('nyla:rreason:', [INV, AUTHOR, MESSAGE, CHANNEL])) as {
+      custom_id: string;
+    };
+    expect(modal.custom_id).toContain('nyla:rsave:');
+
+    const answer = await call('nyla:rsave:', [INV, AUTHOR, MESSAGE, CHANNEL], {
+      guild,
+      fields: { reason: 'they are posting a gambling site' },
+    });
     expect(sent).toHaveLength(1);
     expect(JSON.stringify(sent[0])).toContain(`<@${AUTHOR}>`);
     expect(text(answer)).toContain('Report sent');
     expect(text(answer)).toContain(`<#${REVIEW}>`);
-    const message = (answer['message'] ?? {}) as { flags?: number };
-    expect(((message.flags ?? 0) & (1 << 6)) === 1 << 6).toBe(true);
+  });
+
+  test('refuses a reason that is too short', async () => {
+    const { guild, sent } = fakeGuild();
+    const answer = await call('nyla:rsave:', [INV, AUTHOR, MESSAGE, CHANNEL], {
+      guild,
+      fields: { reason: 'bad' },
+    });
+    expect(sent).toHaveLength(0);
+    expect(text(answer)).toContain('A reason is required');
   });
 
   test('says so when no review channel is configured', async () => {
@@ -374,17 +409,22 @@ describe('the review controls', () => {
 });
 
 describe('mass report protection', () => {
+  const report = (guild: unknown, reporter: string) =>
+    call('nyla:rsave:', [reporter, AUTHOR, MESSAGE, CHANNEL], {
+      guild,
+      fields: { reason: 'they are posting a gambling site' },
+    });
+
   test('enough distinct reporters delete the message; one reporter counts once', async () => {
     config['massReportThreshold'] = 2;
     const { guild, deleted } = fakeGuild();
-    await reportCommand.execute(interaction(guild), context());
+    await report(guild, INV);
     expect(deleted).toHaveLength(0);
     // the same reporter again does not add a second count
-    await reportCommand.execute(interaction(guild), context());
+    await report(guild, INV);
     expect(deleted).toHaveLength(0);
     // a second, distinct reporter reaches the threshold
-    const second = { ...interaction(guild), user: { id: '1174286711497429999' } };
-    const answer = (await reportCommand.execute(second, context())) as Record<string, unknown>;
+    const answer = await report(guild, '1174286711497429999');
     expect(deleted).toEqual([MESSAGE]);
     expect(text(answer)).toContain('the message was deleted');
   });
@@ -392,12 +432,7 @@ describe('mass report protection', () => {
   test('threshold 0 turns the protection off', async () => {
     config['massReportThreshold'] = 0;
     const { guild, deleted } = fakeGuild();
-    for (const id of ['1', '2', '3', '4', '5']) {
-      await reportCommand.execute(
-        { ...interaction(guild), user: { id: `11742867114974290${id}` } },
-        context(),
-      );
-    }
+    for (const id of ['1', '2', '3', '4', '5']) await report(guild, `11742867114974290${id}`);
     expect(deleted).toHaveLength(0);
   });
 });

@@ -108,10 +108,12 @@ Four Sarvam models, every one optional: with no key, nothing is called and NYLA 
 | `sarvam-vision-v1` | a reported image | the text inside it (Document AI parse) |
 | `saaras:v4` | a reported voice note | an English transcript, run through the word lists |
 
-**The context transcript (3.8.0).** The reported member's previous `aiContextMessages` messages, the same
-depth for the member they replied to, the rest of the room's last eight messages, the replied-to message's
-own text, then the reported message. One line per message, labelled `REPORTED MEMBER` / `REPLIED-TO MEMBER`
-/ `OTHER MEMBER`.
+**The context transcript (3.9.0).** A WINDOW of the channel, not a sample: the last `aiContextMessages`
+messages before the reported message (every author), the reported message, the next eight messages after it
+(the replies), the replied-to message's own text, the reporter's own reason, and each line's attachments
+(`[media: image]`). The image text and the voice transcript are appended to the same transcript
+(`REPORTED IMAGE TEXT`, `REPORTED VOICE TRANSCRIPT`), so the summary reads the whole message. One line per
+message, labelled `REPORTED MEMBER` / `REPLIED-TO MEMBER` / `OTHER MEMBER`.
 
 **The media meaning (3.8.0).** The vision text and the voice transcript are not only read out — `sarvam-105b`
 is asked what they MEAN in a moderation sense (what it shows, whether it reads as a violation, with a
@@ -122,6 +124,15 @@ turns `aiMediaScan` off.
 The English scan runs first because it is free; only a message it did not catch goes to `gemma4`, which is
 asked for the LITERAL English — insult kept, meaning kept, nothing softened — and the same lists then run
 over the translation. A message already in English comes back unchanged and is not charged twice.
+
+**The confidence dot (3.9.0).** A summary carries a confidence band as one of NYLA's own generated dots —
+`:nyla_conf_green:` (unlikely a violation), `:nyla_conf_yellow:` (unclear), `:nyla_conf_orange:` (possibly),
+`:nyla_conf_red:` (likely) — not a numeric score. The card's controls are icon-only too (`nyla_punish`,
+`nyla_warn`, `nyla_ignore`).
+
+**The report reason (3.9.0).** `/Report` asks for a reason before it files anything: the command answers
+with one button, the button opens a modal with a required paragraph input (at least 10 characters), and the
+submit posts the card. The reason rides the card (`**Reason** · …`) and the transcript (`REPORTER'S REASON`).
 
 **The key.** `MODULE_SECRET_NYLA_SARVAM_API_KEY` in the deployment, handed over as `core.Secrets`
 (UR-20261228-341) and read through `secret('SARVAM_API_KEY')`. A host that predates that capability falls

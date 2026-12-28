@@ -30,6 +30,7 @@ import {
   type GuildLike,
 } from '../lib/discord.js';
 import type { NylaSettings } from '../config.js';
+import { REASON_MIN_LENGTH, fileReport } from '../commands/report.js';
 
 export interface NylaInvocation {
   readonly customId: string;
@@ -655,6 +656,62 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
     permissions: ADMIN,
     deniedReason: DENIED,
     build: async (inv) => channelSelectModal(`nyla:revsave:${invokerOf(inv)}:`),
+  },
+
+  // ── the report reason (2026-12-29) ────────────────────────────────────────
+  {
+    customIdPrefix: 'nyla:rreason:',
+    ack: 'none',
+    permissions: { rbac: 'MEMBER' },
+    deniedReason: 'Only the member who reported can give the reason.',
+    build: async (inv) => {
+      const reporterId = inv.params[0] ?? invokerOf(inv);
+      const authorId = inv.params[1] ?? '';
+      const messageId = inv.params[2] ?? '';
+      const channelId = inv.params[3] ?? '';
+      return textInputModal(
+        `nyla:rsave:${reporterId}:${authorId}:${messageId}:${channelId}`,
+        'Report a message',
+        {
+          customId: 'reason',
+          label: 'Why is this against the guidelines?',
+          placeholder: 'One or two sentences…',
+          style: 'paragraph',
+          required: true,
+          maxLength: 400,
+        },
+      );
+    },
+  },
+  {
+    customIdPrefix: 'nyla:rsave:',
+    ack: 'update',
+    permissions: { rbac: 'MEMBER' },
+    deniedReason: 'Only the member who reported can give the reason.',
+    build: async (inv) => {
+      const guildId = inv.guildId ?? '';
+      const reporterId = invokerOf(inv);
+      const authorId = inv.params[1] ?? '';
+      const messageId = inv.params[2] ?? '';
+      const channelId = inv.params[3] ?? '';
+      if (guildId === '') return notice('NYLA works in a guild only.');
+      const reason = (inv.fields?.['reason'] ?? '').trim();
+      if (reason.length < REASON_MIN_LENGTH) {
+        return notice(
+          '**A reason is required.** — Write one or two sentences saying why this breaks the community guidelines.',
+        );
+      }
+      const result = await fileReport({
+        guild: inv.guild,
+        guildId,
+        reporterId,
+        authorId,
+        messageId,
+        channelId,
+        reason,
+      });
+      return notice(result.message);
+    },
   },
 
   // ── the review card's three decisions ─────────────────────────────────────

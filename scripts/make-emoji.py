@@ -97,6 +97,35 @@ def glyph_stack(d):
     line(d, [(0.24, 0.66), (0.76, 0.66)])
 
 
+def glyph_dot(d):
+    # A filled dot — the confidence band.
+    circle(d, 0.50, 0.50, 0.26)
+
+
+def glyph_hammer(d):
+    # A gavel — punish.
+    polyline(d, [(0.30, 0.30), (0.62, 0.18), (0.72, 0.40), (0.40, 0.52)], closed=True)
+    line(d, [(0.52, 0.46), (0.30, 0.78)])
+
+
+def glyph_alert(d):
+    # A warning triangle — warn.
+    polyline(d, [(0.50, 0.18), (0.84, 0.78), (0.16, 0.78)], closed=True)
+    line(d, [(0.50, 0.40), (0.50, 0.60)])
+    circle(d, 0.50, 0.69, 0.02)
+
+
+def glyph_cross(d):
+    # A cross — ignore.
+    line(d, [(0.28, 0.28), (0.72, 0.72)])
+    line(d, [(0.72, 0.28), (0.28, 0.72)])
+
+
+def glyph_bubble(d):
+    # A speech bubble — the report reason.
+    polyline(d, [(0.22, 0.26), (0.78, 0.26), (0.78, 0.64), (0.46, 0.64), (0.34, 0.80), (0.34, 0.64), (0.22, 0.64)], closed=True)
+
+
 def glyph_check(d):
     line(d, [(0.26, 0.52), (0.43, 0.69), (0.74, 0.32)])
 
@@ -171,6 +200,14 @@ BADGES = {
     'nyla_ai':        ((0x8b, 0x5c, 0xf6), (0x5b, 0x21, 0xb6), glyph_spark),
     'nyla_audit':     ((0x60, 0x7d, 0x8b), (0x37, 0x47, 0x4f), glyph_clip),
     'nyla_mass':      ((0xff, 0x6b, 0x6b), (0xc2, 0x2a, 0x2a), glyph_stack),
+    'nyla_conf_red':    ((0xed, 0x42, 0x45), (0xa8, 0x1f, 0x22), glyph_dot),
+    'nyla_conf_orange': ((0xff, 0x9a, 0x2e), (0xd0, 0x66, 0x00), glyph_dot),
+    'nyla_conf_yellow': ((0xf5, 0xd0, 0x3f), (0xc9, 0x9a, 0x00), glyph_dot),
+    'nyla_conf_green':  ((0x3f, 0xd0, 0x6a), (0x1e, 0x8a, 0x3e), glyph_dot),
+    'nyla_punish':      ((0xd0, 0x2b, 0x3a), (0x8c, 0x14, 0x24), glyph_hammer),
+    'nyla_warn':        ((0xf0, 0xa2, 0x1e), (0xb3, 0x6a, 0x00), glyph_alert),
+    'nyla_ignore':      ((0x6b, 0x7c, 0x93), (0x3a, 0x47, 0x5a), glyph_cross),
+    'nyla_reason':      ((0x8b, 0x5c, 0xf6), (0x5b, 0x21, 0xb6), glyph_bubble),
 }
 
 MONO = {

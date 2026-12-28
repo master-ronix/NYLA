@@ -108,8 +108,15 @@ describe('the component surface', () => {
     }
   });
 
-  test('every control is gated on Administrator', () => {
-    for (const handler of components) expect(handler.permissions?.rbac).toBe('ADMIN');
+  test('every control is gated on Administrator, except the report-reason pair (a member reports)', () => {
+    // The two controls that carry the report's reason are MEMBER-level: any member may report a
+    // message (the command itself is rbac MEMBER), so its button and modal must open for them too.
+    const MEMBER_LEVEL = new Set(['nyla:rreason:', 'nyla:rsave:']);
+    for (const handler of components) {
+      expect(handler.permissions?.rbac).toBe(
+        MEMBER_LEVEL.has(handler.customIdPrefix) ? 'MEMBER' : 'ADMIN',
+      );
+    }
   });
 });
 

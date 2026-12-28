@@ -158,6 +158,13 @@ export function readJson(text: string): Record<string, unknown> | undefined {
   const start = trimmed.indexOf('{');
   const end = trimmed.lastIndexOf('}');
   if (start !== -1 && end > start) candidates.push(trimmed.slice(start, end + 1));
+  // A model often emits a RAW newline inside a JSON string — invalid JSON that a tolerant pass can still
+  // read (2026-12-29). This is what made a translation silently vanish: the JSON parse failed, the
+  // translation returned undefined, and a message in another language was never checked against the lists.
+  for (const candidate of [...candidates]) {
+    const cleaned = candidate.replace(/[\u0000-\u001F]+/g, ' ');
+    if (cleaned !== candidate) candidates.push(cleaned);
+  }
   for (const candidate of candidates) {
     try {
       const parsed: unknown = JSON.parse(candidate);
@@ -257,10 +264,31 @@ export async function translateToEnglish(
   );
   if (raw === undefined) return undefined;
   const json = readJson(raw);
-  const english = json?.['english'];
-  if (typeof english !== 'string' || english.trim() === '') return undefined;
-  const language = typeof json?.['language'] === 'string' ? (json['language'] as string) : 'unknown';
-  return { english, language };
+  let english = json?.['english'];
+  let language: unknown = json?.['language'];
+  if (typeof english !== 'string' || english.trim() === '') {
+    // The model may answer the JSON with a broken string — pull the value out by hand (2026-12-29).
+    const match = /"english"\s*:\s*"((?:[^"\\]|\\.)*)"/i.exec(raw);
+    if (match?.[1] !== undefined) {
+      try {
+        english = JSON.parse(`"${match[1]}"`) as string;
+      } catch {
+        english = match[1];
+      }
+      if (language === undefined) {
+        const langMatch = /"language"\s*:\s*"((?:[^"\\]|\\.)*)"/i.exec(raw);
+        if (langMatch?.[1] !== undefined) language = langMatch[1];
+      }
+    }
+  }
+  if (typeof english !== 'string' || english.trim() === '') {
+    logInfo(`nyla-sarvam-unparsed model=gemma4 bytes=${raw.length}`);
+    return undefined;
+  }
+  return {
+    english,
+    language: typeof language === 'string' && language !== '' ? language : 'unknown',
+  };
 }
 
 /**

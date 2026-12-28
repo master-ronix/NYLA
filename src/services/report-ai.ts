@@ -18,8 +18,8 @@ import { scanText, type WordLists } from './violation-scan.js';
 /** How many of each member's earlier messages go to the model. */
 const CONTEXT_MESSAGES = 10;
 
-/** How many other members' messages go to the model, so the channel's own flow is visible. */
-const OTHER_CONTEXT = 8;
+/** How many messages after the reported one are read — the replies that followed it (2026-12-29). */
+const AFTER_CONTEXT = 8;
 
 /** The fields of a reported message this file reads. */
 export interface ReportAiMessage {
@@ -82,76 +82,103 @@ function maskWord(word: string): string {
 }
 
 /**
- * The transcript the context model reads: the reported member's previous ten messages, and the previous
- * ten of the member the reported message replied to.
+ * The transcript the context model reads (3.9.0).
  *
- * Nothing is fetched when the channel cannot be read, and the reported message itself is the last line.
+ * THE CONVERSATION, NOT A SAMPLE (2026-12-29). The first version picked ten messages of the reported
+ * member and ten of the member they replied to, and left the rest of the room out — a summary of a
+ * conversation nobody else was in. This is a WINDOW: the channel's last `contextMessages` messages
+ * before the reported message, the reported message itself, the next few messages after it (the
+ * replies), the message it replied to, the reporter's own reason, and each line's attachments.
+ *
+ * `readReportAi` appends the media text (an image's text, a voice transcript) to the same transcript,
+ * so the context summary reads the whole picture, not only the typing.
  */
 export async function surroundingTranscript(
   message: ReportAiMessage,
   contextMessages: number = CONTEXT_MESSAGES,
+  reason?: string,
 ): Promise<string> {
   const channel = message.channel;
   const fetchMessages = channel?.messages?.fetch;
   const messageId = message.id ?? '';
   if (typeof fetchMessages !== 'function' || messageId === '') return '';
   const depth = Math.min(25, Math.max(1, Math.round(contextMessages)));
-  let fetched: unknown;
+
+  let before: unknown;
   try {
-    // Fetch enough to carry the two members' depth AND the rest of the room.
-    fetched = await fetchMessages.call(channel?.messages, {
-      limit: Math.min(100, Math.max(40, depth * 4)),
+    before = await fetchMessages.call(channel?.messages, {
+      limit: Math.min(100, Math.max(depth * 3, 20)),
       before: messageId,
     });
   } catch {
     return '';
   }
+  let after: unknown = [];
+  try {
+    after = await fetchMessages.call(channel?.messages, { limit: AFTER_CONTEXT, after: messageId });
+  } catch {
+    after = [];
+  }
 
-  const history = items<ReportAiMessage>(fetched)
+  const byId = (a: ReportAiMessage, b: ReportAiMessage): number =>
+    (a.id ?? '') < (b.id ?? '') ? -1 : 1;
+  const history = items<ReportAiMessage>(before)
     .filter((m) => typeof m.id === 'string' && m.id !== '' && m.id < messageId)
-    .sort((a, b) => ((a.id ?? '') < (b.id ?? '') ? -1 : 1));
+    .sort(byId)
+    .slice(-depth);
+  const later = items<ReportAiMessage>(after)
+    .filter((m) => typeof m.id === 'string' && m.id !== '' && m.id > messageId)
+    .sort(byId)
+    .slice(0, AFTER_CONTEXT);
 
   const authorId = message.author?.id ?? '';
   const repliedAuthorId = message.referencedMessage?.author?.id;
-  const own = authorId === '' ? [] : history.filter((m) => m.author?.id === authorId).slice(-depth);
-  const replied =
-    repliedAuthorId === undefined || repliedAuthorId === authorId
-      ? []
-      : history.filter((m) => m.author?.id === repliedAuthorId).slice(-depth);
-  // THE REST OF THE ROOM (2026-12-29): a conversation is not two people. The other members' lines are
-  // what make a reply read as banter or as an attack, and they were missing from the transcript.
-  const others = history
-    .filter((m) => m.author?.id !== authorId && m.author?.id !== repliedAuthorId)
-    .slice(-OTHER_CONTEXT);
+  const who = (entry: ReportAiMessage): string =>
+    authorId !== '' && entry.author?.id === authorId
+      ? 'REPORTED MEMBER'
+      : repliedAuthorId !== undefined && entry.author?.id === repliedAuthorId
+        ? 'REPLIED-TO MEMBER'
+        : 'OTHER MEMBER';
+  const line = (entry: ReportAiMessage): string => {
+    const text = clip(entry.content ?? '', 240);
+    const media = mediaNote(entry);
+    if (text === '' && media === '') return '';
+    return `${text}${media === '' ? '' : ` ${media}`}`;
+  };
 
   const lines: string[] = [];
-  const seen = new Set<string>();
-  for (const entry of [...replied, ...own, ...others].sort((a, b) =>
-    (a.id ?? '') < (b.id ?? '') ? -1 : 1,
-  )) {
-    if (entry.id !== undefined) {
-      if (seen.has(entry.id)) continue;
-      seen.add(entry.id);
-    }
-    const who =
-      entry.author?.id === authorId
-        ? 'REPORTED MEMBER'
-        : entry.author?.id === repliedAuthorId
-          ? 'REPLIED-TO MEMBER'
-          : 'OTHER MEMBER';
-    const text = clip(entry.content ?? '', 240);
-    if (text !== '') lines.push(`${who}: ${text}`);
+  for (const entry of history) {
+    const body = line(entry);
+    if (body !== '') lines.push(`${who(entry)}: ${body}`);
   }
-  // The message the report replied to is context in its own right, even when its author is not in the
-  // fetched window (2026-12-29).
+  const contextLines = lines.length;
+
   const quoted = clip(message.referencedMessage?.content ?? '', 240);
   if (quoted !== '') lines.push(`REPLIED-TO MESSAGE: ${quoted}`);
-  // No surrounding messages, no transcript: the model is asked for CONTEXT, and the card already carries
-  // the reported message itself — a transcript of one line would buy a summary of nothing.
-  if (lines.length === 0) return '';
-  const reported = clip(message.content ?? '', 300);
+  const reported = line(message);
   if (reported !== '') lines.push(`REPORTED MESSAGE: ${reported}`);
+  for (const entry of later) {
+    const body = line(entry);
+    if (body !== '') lines.push(`${who(entry)} (after): ${body}`);
+  }
+  const trimmedReason = reason?.trim() ?? '';
+  if (trimmedReason !== '') lines.push(`REPORTER'S REASON: ${clip(trimmedReason, 400)}`);
+
+  // No surrounding messages and no reason: the model is asked for CONTEXT, and the card already carries
+  // the reported message itself — a transcript of one line would buy a summary of nothing.
+  if (contextLines === 0 && later.length === 0 && trimmedReason === '') return '';
   return lines.join('\n');
+}
+
+/** A message's attachments as a short note the model can read: `[media: image, audio]`. */
+function mediaNote(message: ReportAiMessage): string {
+  const list = items<ReportAiAttachment>(message.attachments);
+  if (list.length === 0) return '';
+  const kinds = list.slice(0, 4).map((attachment) => {
+    const type = ((attachment.contentType ?? '').split('/')[0] ?? '').trim();
+    return type === '' ? 'file' : type;
+  });
+  return `[media: ${kinds.join(', ')}]`;
 }
 
 /** The first attachment of a media kind, by its content type. */
@@ -183,6 +210,8 @@ export interface ReportAiOptions {
   readonly contextMessages?: number;
   /** Whether the meaning of media is scanned, not just its text extracted. */
   readonly mediaScan?: boolean;
+  /** The reporter's own reason — it goes into the transcript, so the summary reads why (2026-12-29). */
+  readonly reason?: string;
 }
 
 export async function readReportAi(
@@ -191,15 +220,26 @@ export async function readReportAi(
   options: ReportAiOptions = {},
 ): Promise<ReportAi> {
   if (options.enabled === false) return {};
-  const transcript = await surroundingTranscript(message, options.contextMessages ?? CONTEXT_MESSAGES);
   const image = firstMedia(message, 'image');
   const audio = firstMedia(message, 'audio');
 
-  const [context, vision, voice] = await Promise.all([
-    transcript === '' ? Promise.resolve(undefined) : summariseReport(transcript),
+  // THE MEDIA TEXT RUNS FIRST (2026-12-29): the context summary reads the image text and the voice
+  // transcript too, so the summary describes the whole message — not only the typing around it.
+  const [vision, voice] = await Promise.all([
     image?.url === undefined ? Promise.resolve(undefined) : readImage(image.url),
     audio?.url === undefined ? Promise.resolve(undefined) : transcribeAudio(audio.url),
   ]);
+
+  let transcript = await surroundingTranscript(
+    message,
+    options.contextMessages ?? CONTEXT_MESSAGES,
+    options.reason,
+  );
+  if (transcript !== '') {
+    if (vision !== undefined) transcript += `\nREPORTED IMAGE TEXT: ${clip(vision, 400)}`;
+    if (voice !== undefined) transcript += `\nREPORTED VOICE TRANSCRIPT: ${clip(voice, 400)}`;
+  }
+  const context = transcript === '' ? undefined : await summariseReport(transcript);
 
   let voiceWords: string | undefined;
   if (voice !== undefined && lists !== undefined) {

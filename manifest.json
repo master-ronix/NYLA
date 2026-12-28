@@ -1,6 +1,6 @@
 {
   "name": "nyla",
-  "version": "3.8.0",
+  "version": "3.9.0",
   "description": "Graduated moderation: heat accrues per violation, decays hourly, and quarantines at a threshold.",
   "tier": "marketplace",
   "devUsername": "master-ronix",
@@ -28,7 +28,15 @@
       "nyla_review": "assets/emoji/nyla_review.png",
       "nyla_ai": "assets/emoji/nyla_ai.png",
       "nyla_audit": "assets/emoji/nyla_audit.png",
-      "nyla_mass": "assets/emoji/nyla_mass.png"
+      "nyla_mass": "assets/emoji/nyla_mass.png",
+      "nyla_conf_red": "assets/emoji/nyla_conf_red.png",
+      "nyla_conf_orange": "assets/emoji/nyla_conf_orange.png",
+      "nyla_conf_yellow": "assets/emoji/nyla_conf_yellow.png",
+      "nyla_conf_green": "assets/emoji/nyla_conf_green.png",
+      "nyla_punish": "assets/emoji/nyla_punish.png",
+      "nyla_warn": "assets/emoji/nyla_warn.png",
+      "nyla_ignore": "assets/emoji/nyla_ignore.png",
+      "nyla_reason": "assets/emoji/nyla_reason.png"
     }
   },
   "marketplaceCategory": "security",
@@ -113,7 +121,9 @@
     "nyla:ctxsave:",
     "nyla:media:",
     "nyla:massopen:",
-    "nyla:masssave:"
+    "nyla:masssave:",
+    "nyla:rreason:",
+    "nyla:rsave:"
   ],
   "migrations": [
     "001_nyla_heat",

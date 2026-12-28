@@ -105,10 +105,31 @@ export function mediaOf(message: ReportedMessage): string[] {
 
 /** The three controls a review card carries, in the order a moderator reads them. */
 export const REVIEW_ACTIONS = [
-  { key: 'p', label: 'Punish', style: 4 },
-  { key: 'w', label: 'Warn', style: 2 },
-  { key: 'i', label: 'Ignore', style: 2 },
+  { key: 'p', label: 'Punish', style: 4, emoji: 'nyla_punish' },
+  { key: 'w', label: 'Warn', style: 2, emoji: 'nyla_warn' },
+  { key: 'i', label: 'Ignore', style: 2, emoji: 'nyla_ignore' },
 ] as const;
+
+/** The confidence band, as one of the four generated dots (2026-12-29) — no raw Unicode, no score. */
+export function confidenceEmoji(confidence: number): string {
+  if (confidence >= 0.75) return ':nyla_conf_red:';
+  if (confidence >= 0.5) return ':nyla_conf_orange:';
+  if (confidence >= 0.25) return ':nyla_conf_yellow:';
+  return ':nyla_conf_green:';
+}
+
+/** One line under a summary: the dot and the band in words — the numeric score is not shown. */
+function confidenceLine(confidence: number): string {
+  const word =
+    confidence >= 0.75
+      ? 'likely a violation'
+      : confidence >= 0.5
+        ? 'possibly a violation'
+        : confidence >= 0.25
+          ? 'unclear'
+          : 'unlikely a violation';
+  return `-# ${confidenceEmoji(confidence)} ${word}`;
+}
 
 /**
  * A review control's customId: `nyla:review:<reporter>:<action>:<author>:<message>:<channel>`.
@@ -139,6 +160,7 @@ export function reportCard(
   message: ReportedMessage,
   reporterId: string,
   ai: ReportAi = {},
+  reason?: string,
 ): ComponentsV2Message {
   const authorId = message.author?.id ?? '';
   const channelId = message.channelId ?? '';
@@ -147,6 +169,9 @@ export function reportCard(
   const lines: string[] = [
     `**Reported message** · <@${authorId}>${channelId === '' ? '' : `  ·  <#${channelId}>`}`,
     `**Reported by** · <@${reporterId}>`,
+    ...(reason === undefined || reason.trim() === ''
+      ? []
+      : [`**Reason** · ${clip(reason.trim(), 400)}`]),
   ];
 
   const content = (message.content ?? '').trim();
@@ -160,33 +185,34 @@ export function reportCard(
   }
 
   if (ai.context !== undefined) {
-    lines.push(
-      `**AI context** · ${ai.context.summary}\n-# confidence ${ai.context.confidence.toFixed(2)}`,
-    );
+    lines.push(`**AI context** · ${ai.context.summary}\n${confidenceLine(ai.context.confidence)}`);
   }
   if (ai.vision !== undefined) lines.push(`**Image text** · ${clip(ai.vision, 400)}`);
   if (ai.imageWords !== undefined) lines.push(`**Words in the image** · ${ai.imageWords}`);
   if (ai.imageMeaning !== undefined) {
     lines.push(
-      `**Image meaning** · ${ai.imageMeaning.summary}\n-# confidence ${ai.imageMeaning.confidence.toFixed(2)}`,
+      `**Image meaning** · ${ai.imageMeaning.summary}\n${confidenceLine(ai.imageMeaning.confidence)}`,
     );
   }
   if (ai.voice !== undefined) lines.push(`**Voice note** · ${clip(ai.voice, 400)}`);
   if (ai.voiceMeaning !== undefined) {
     lines.push(
-      `**Voice meaning** · ${ai.voiceMeaning.summary}\n-# confidence ${ai.voiceMeaning.confidence.toFixed(2)}`,
+      `**Voice meaning** · ${ai.voiceMeaning.summary}\n${confidenceLine(ai.voiceMeaning.confidence)}`,
     );
   }
   if (ai.voiceWords !== undefined) lines.push(`**Words in the voice note** · ${ai.voiceWords}`);
 
   if (message.url !== undefined) lines.push(`-# [jump to the message](${message.url})`);
 
+  // ICON-ONLY (2026-12-29): the three controls carry NYLA's own generated glyphs, no text label.
   const controls = actionRow(
     REVIEW_ACTIONS.map((action) =>
       button(
         reviewCustomId(reporterId, action.key, authorId, messageId, channelId),
-        action.label,
+        '',
         action.style,
+        false,
+        { name: action.emoji },
       ),
     ),
   );
@@ -206,97 +232,212 @@ const say = (lines: readonly string[]): CommandPageData => ({
   message: notice(lines, undefined, { ephemeral: true }),
 });
 
+/** The control that asks for a reason: `nyla:rreason:<reporter>:<author>:<message>:<channel>`. */
+export function reasonCustomId(
+  reporterId: string,
+  authorId: string,
+  messageId: string,
+  channelId: string,
+): string {
+  return `nyla:rreason:${reporterId}:${authorId}:${messageId}:${channelId}`;
+}
+
+/** The modal that carries the reason: `nyla:rsave:<reporter>:<author>:<message>:<channel>`. */
+export function reasonSaveCustomId(
+  reporterId: string,
+  authorId: string,
+  messageId: string,
+  channelId: string,
+): string {
+  return `nyla:rsave:${reporterId}:${authorId}:${messageId}:${channelId}`;
+}
+
+/** The shortest reason NYLA accepts — a blank or a one-word answer is refused. */
+export const REASON_MIN_LENGTH = 10;
+
+export interface FileReportInput {
+  readonly guild: unknown;
+  readonly guildId: string;
+  readonly reporterId: string;
+  readonly authorId: string;
+  readonly messageId: string;
+  readonly channelId: string;
+  readonly reason: string;
+}
+
+export interface FileReportResult {
+  readonly ok: boolean;
+  readonly message: string;
+}
+
+/**
+ * File one report: the card, the AI reading (with the reporter's reason), the mass-report tally.
+ *
+ * Shared by the modal submit — the command itself only asks for the reason (2026-12-29).
+ */
+export async function fileReport(input: FileReportInput): Promise<FileReportResult> {
+  const { guild, guildId, reporterId, authorId, messageId, channelId, reason } = input;
+  const settings = await settingsFor(guildId);
+  const reviewChannelId = settings.reviewChannelId;
+  if (reviewChannelId === null) {
+    return {
+      ok: false,
+      message:
+        '**No review channel is set.**\n-# An administrator sets one in `/wordguard` → Review channel.',
+    };
+  }
+  const reviewChannel = channelOf(guild as never, reviewChannelId);
+  if (reviewChannel === undefined) {
+    return {
+      ok: false,
+      message: `**The review channel is gone.**\n-# <#${reviewChannelId}> no longer exists — an administrator sets another in \`/wordguard\`.`,
+    };
+  }
+
+  // The message the report named, fetched fresh — a modal submit carries ids only.
+  let target: ReportedMessage | undefined;
+  try {
+    const sourceChannel = channelOf(guild as never, channelId);
+    target = (await sourceChannel?.messages?.fetch?.(messageId)) as ReportedMessage | undefined;
+  } catch {
+    target = undefined;
+  }
+  const message: ReportedMessage =
+    target !== undefined && target !== null
+      ? {
+          ...target,
+          id: target.id ?? messageId,
+          channelId: target.channelId ?? channelId,
+          author: target.author ?? { id: authorId },
+        }
+      : { id: messageId, channelId, author: { id: authorId } };
+
+  const store = heatStore();
+  const lists = store === undefined ? undefined : await store.words(guildId).catch(() => undefined);
+
+  // MASS REPORT PROTECTION (2026-12-29): enough DISTINCT members reporting one message delete it,
+  // without waiting for a moderator. A reporter counts once per message; `massReportThreshold` 0 = off.
+  const threshold = settings.massReportThreshold;
+  let massOutcome: 'deleted' | 'gone' | 'failed' | undefined;
+  if (threshold > 0 && store?.recordReport !== undefined) {
+    const tally = await store.recordReport(guildId, messageId, reporterId).catch(() => undefined);
+    if (tally !== undefined && tally.count >= threshold) {
+      massOutcome = await deleteMessageOutcome(guild as never, channelId, messageId);
+      await auditCard(
+        settings,
+        'NYLA · mass report',
+        [
+          `**Message** · <@${authorId}>  ·  <#${channelId}>`,
+          `**Reporters** · ${tally.count}`,
+          `**Actions** · ${
+            massOutcome === 'deleted'
+              ? 'message deleted'
+              : massOutcome === 'gone'
+                ? 'message already gone'
+                : 'message not deleted'
+          }`,
+        ],
+        guild,
+      );
+    }
+  }
+
+  const ai = await readReportAi(message, lists, {
+    enabled: settings.aiReviewEnabled,
+    contextMessages: settings.aiContextMessages,
+    mediaScan: settings.aiMediaScan,
+    reason,
+  });
+  const delivered = await sendDirect(reviewChannel, reportCard(message, reporterId, ai, reason));
+  if (!delivered) {
+    return {
+      ok: false,
+      message: `**NYLA could not post to the review channel.**\n-# Check that NYLA can see and write in <#${reviewChannelId}>.`,
+    };
+  }
+  await auditCard(
+    settings,
+    'NYLA · report filed',
+    [
+      `**Author** · <@${authorId}>  ·  <#${channelId}>`,
+      `**Reported by** · <@${reporterId}>`,
+      `-# reason: ${clip(reason, 200)}`,
+    ],
+    guild,
+  );
+  return {
+    ok: true,
+    message: [
+      `**Report sent** · <#${reviewChannelId}>`,
+      ...(massOutcome === 'deleted'
+        ? ['-# Enough members reported it — the message was deleted.']
+        : []),
+      '-# A moderator will review it.',
+    ].join('\n'),
+  };
+}
+
 const execute = async (
   rawInteraction: unknown,
   context: CommandContext,
 ): Promise<CommandPageData> => {
-    const interaction = rawInteraction as unknown as ReportInteraction;
-    const guildId = guildIdOf(interaction) ?? context.identity.guildId ?? null;
-    const reporterId = userIdOf(interaction);
-    if (guildId === null) return say(['**NYLA works in a guild only.**']);
+  const interaction = rawInteraction as unknown as ReportInteraction;
+  const guildId = guildIdOf(interaction) ?? context.identity.guildId ?? null;
+  const reporterId = userIdOf(interaction);
+  if (guildId === null) return say(['**NYLA works in a guild only.**']);
 
-    const target = interaction.targetMessage;
-    if (target === undefined || target === null) {
-      return say(['**NYLA could not read that message.**', '-# Try again, or report it from the channel.']);
-    }
-    const authorId = target.author?.id ?? '';
-    if (authorId === '') return say(['**NYLA could not read that message’s author.**']);
-    if (target.author?.bot === true) return say(['**That message is a bot’s — it cannot be reported.**']);
+  const target = interaction.targetMessage;
+  if (target === undefined || target === null) {
+    return say([
+      '**NYLA could not read that message.**',
+      '-# Try again, or report it from the channel.',
+    ]);
+  }
+  const authorId = target.author?.id ?? '';
+  if (authorId === '') return say(['**NYLA could not read that message’s author.**']);
+  if (target.author?.bot === true) return say(['**That message is a bot’s — it cannot be reported.**']);
 
-    const settings = await settingsFor(guildId, context.config);
-    const reviewChannelId = settings.reviewChannelId;
-    if (reviewChannelId === null) {
-      return say([
-        '**No review channel is set.**',
-        '-# An administrator sets one in `/wordguard` → Review channel.',
-      ]);
-    }
-    const channel = channelOf(interaction.guild as never, reviewChannelId);
-    if (channel === undefined) {
-      return say([
-        '**The review channel is gone.**',
-        `-# <#${reviewChannelId}> no longer exists — an administrator sets another in \`/wordguard\`.`,
-      ]);
-    }
+  const settings = await settingsFor(guildId, context.config);
+  const reviewChannelId = settings.reviewChannelId;
+  if (reviewChannelId === null) {
+    return say([
+      '**No review channel is set.**',
+      '-# An administrator sets one in `/wordguard` → Review channel.',
+    ]);
+  }
+  const channel = channelOf(interaction.guild as never, reviewChannelId);
+  if (channel === undefined) {
+    return say([
+      '**The review channel is gone.**',
+      `-# <#${reviewChannelId}> no longer exists — an administrator sets another in \`/wordguard\`.`,
+    ]);
+  }
 
-    // The AI reading rides the same card: the context model over the surrounding messages, the vision
-    // model over an image, Saaras over a voice note. Each is optional and none can fail the report.
-    const store = heatStore();
-    const lists = store === undefined ? undefined : await store.words(guildId).catch(() => undefined);
-
-    // MASS REPORT PROTECTION (2026-12-29): enough DISTINCT members reporting one message delete it,
-    // without waiting for a moderator. A reporter counts once per message, so one member cannot drive
-    // the tally; `massReportThreshold` 0 turns it off.
-    const threshold = settings.massReportThreshold;
-    let massOutcome: 'deleted' | 'gone' | 'failed' | undefined;
-    if (threshold > 0 && store?.recordReport !== undefined) {
-      const tally = await store
-        .recordReport(guildId, target.id ?? '', reporterId)
-        .catch(() => undefined);
-      if (tally !== undefined && tally.count >= threshold) {
-        massOutcome = await deleteMessageOutcome(
-          interaction.guild as never,
-          target.channelId ?? '',
-          target.id ?? '',
-        );
-        await auditCard(
-          settings,
-          'NYLA · mass report',
-          [
-            `**Message** · <@${authorId}>  ·  <#${target.channelId ?? ''}>`,
-            `**Reporters** · ${tally.count}`,
-            `**Actions** · ${
-              massOutcome === 'deleted'
-                ? 'message deleted'
-                : massOutcome === 'gone'
-                  ? 'message already gone'
-                  : 'message not deleted'
-            }`,
-          ],
-          interaction.guild,
-        );
-      }
-    }
-
-    const ai = await readReportAi(target, lists, {
-      enabled: settings.aiReviewEnabled,
-      contextMessages: settings.aiContextMessages,
-      mediaScan: settings.aiMediaScan,
-    });
-    const delivered = await sendDirect(channel, reportCard(target, reporterId, ai));
-    if (!delivered) {
-      return say([
-        '**NYLA could not post to the review channel.**',
-        `-# Check that NYLA can see and write in <#${reviewChannelId}>.`,
-      ]);
-    }
-  return say([
-    `**Report sent** · <#${reviewChannelId}>`,
-    ...(massOutcome === 'deleted'
-      ? ['-# Enough members reported it — the message was deleted.']
-      : []),
-    '-# A moderator will review it.',
-  ]);
+  // A REASON IS REQUIRED (2026-12-29): the report is filed from the modal this control opens. The
+  // reason is part of the context the summary is written with, and it keeps a stray click from
+  // filling the review channel.
+  const messageId = target.id ?? '';
+  const channelId = target.channelId ?? '';
+  const prompt = framed(
+    'Nyla',
+    [
+      `**Reported message** · <@${authorId}>${channelId === '' ? '' : `  ·  <#${channelId}>`}`,
+      '**Give a reason** — why does this break the community guidelines?',
+      '-# Press the button and write one or two sentences. A moderator reads it, and the AI summary is written with it.',
+    ],
+    ACCENT_REPORT,
+    {
+      ephemeral: true,
+      actions: [
+        actionRow([
+          button(reasonCustomId(reporterId, authorId, messageId, channelId), '', 2, false, {
+            name: 'nyla_reason',
+          }),
+        ]),
+      ],
+    },
+  );
+  return { page: 'report', data: {}, message: prompt };
 };
 
 export const reportCommand = defineCommand({

@@ -51,24 +51,37 @@ afterEach(() => {
 });
 
 describe('the context transcript', () => {
-  test('carries the reported member’s previous ten messages and the reported message last', async () => {
+  test('carries the channel’s last ten messages before the report, and the reported message last', async () => {
     const transcript = await surroundingTranscript(reported());
     const lines = transcript.split('\n');
     expect(lines[lines.length - 1]).toBe('REPORTED MESSAGE: the reported message');
-    const own = lines.filter((line) => line.startsWith('REPORTED MEMBER:'));
-    expect(own).toHaveLength(10);
-    // the ten most recent of that author, not the first ten
-    expect(own[own.length - 1]).toBe('REPORTED MEMBER: message 28');
-    expect(own[0]).toBe('REPORTED MEMBER: message 10');
+    const context = lines.filter((line) => !line.startsWith('REPORTED MESSAGE:'));
+    expect(context).toHaveLength(10);
+    // the ten most recent before the report, in order — the whole room, not one author
+    expect(context[0]).toBe('REPORTED MEMBER: message 20');
+    expect(context[context.length - 1]).toBe('OTHER MEMBER: message 29');
   });
 
-  test('a reply adds the replied-to member’s previous ten messages', async () => {
+  test('a reply adds the replied-to message and labels its author', async () => {
     const transcript = await surroundingTranscript(
-      reported({ referencedMessage: { id: pad(29), author: { id: OTHER } } }),
+      reported({
+        referencedMessage: { id: pad(29), content: 'the earlier message', author: { id: OTHER } },
+      }),
     );
-    const theirs = transcript.split('\n').filter((line) => line.startsWith('REPLIED-TO MEMBER:'));
-    expect(theirs).toHaveLength(10);
-    expect(theirs[theirs.length - 1]).toBe('REPLIED-TO MEMBER: message 29');
+    expect(transcript).toContain('REPLIED-TO MESSAGE: the earlier message');
+    expect(transcript).toContain('REPLIED-TO MEMBER: message 29');
+  });
+
+  test('the reporter’s reason and the media note ride the same transcript', async () => {
+    const transcript = await surroundingTranscript(
+      reported({
+        attachments: [{ url: 'https://cdn/x.png', name: 'x.png', contentType: 'image/png' }],
+      }),
+      3,
+      'they are spamming a gambling site',
+    );
+    expect(transcript).toContain('REPORTER\'S REASON: they are spamming a gambling site');
+    expect(transcript).toContain('[media: image]');
   });
 
   test('no channel to read is an empty transcript, not a throw', async () => {
@@ -202,8 +215,8 @@ describe('robust context and the media meaning', () => {
 
   test('the transcript depth follows the setting', async () => {
     const transcript = await surroundingTranscript(reported(), 2);
-    const own = transcript.split('\n').filter((line) => line.startsWith('REPORTED MEMBER:'));
-    expect(own).toHaveLength(2);
+    const context = transcript.split('\n').filter((line) => !line.startsWith('REPORTED MESSAGE:'));
+    expect(context).toHaveLength(2);
   });
 
   test('enabled: false makes no call at all', async () => {
