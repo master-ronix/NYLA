@@ -38,11 +38,18 @@ export interface HttpPortSurface {
   request(input: unknown): Promise<unknown>;
 }
 
+/** The core's log port — the module's own lines, beside the core's (2026-12-29). */
+export interface LogPortSurface {
+  info(message: string, meta?: Record<string, unknown>): Promise<unknown>;
+  warn(message: string, meta?: Record<string, unknown>): Promise<unknown>;
+}
+
 interface Runtime {
   readonly db?: DbClientLike;
   readonly config?: ModuleConfigSurface;
   readonly secrets?: ModuleSecretsSurface;
   readonly http?: HttpPortSurface;
+  readonly log?: LogPortSurface;
 }
 
 let runtime: Runtime = {};
@@ -87,6 +94,13 @@ export function captureRuntime(container: unknown): void {
     httpCandidate !== undefined && typeof httpCandidate.request === 'function'
       ? (httpCandidate as HttpPortSurface)
       : undefined;
+  // THE LOG PORT (2026-12-29). A Sarvam reply that parsed to nothing was silent: the card simply
+  // carried no AI lines and no log line said why. The module writes its own diagnostic.
+  const logCandidate = (container as { log?: { info?: unknown } } | undefined)?.log;
+  const log =
+    logCandidate !== undefined && typeof logCandidate.info === 'function'
+      ? (logCandidate as LogPortSurface)
+      : undefined;
   runtime = {
     ...(db !== undefined && db !== null && typeof db.knex === 'function' ? { db } : {}),
     ...(config !== undefined && config !== null ? { config } : {}),
@@ -94,7 +108,17 @@ export function captureRuntime(container: unknown): void {
       ? { secrets }
       : {}),
     ...(http !== undefined ? { http } : {}),
+    ...(log !== undefined ? { log } : {}),
   };
+}
+
+/** One line through the core's log port — a no-op when the host offers none. */
+export function logInfo(message: string, meta?: Record<string, unknown>): void {
+  try {
+    void runtime.log?.info(message, meta).catch(() => undefined);
+  } catch {
+    // A log line never fails a moderation path.
+  }
 }
 
 /** The core's outbound HTTP port, or `undefined` when this host offers none (the old in-process host). */

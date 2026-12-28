@@ -17,7 +17,7 @@
  * NOTHING HERE THROWS. A moderation path that cannot reach a model still moderates: the call fails, the
  * caller gets `undefined`, and the report card carries what it had.
  */
-import { httpPort, secret } from './runtime.js';
+import { httpPort, logInfo, secret } from './runtime.js';
 
 /** The Sarvam API root. */
 const SARVAM_BASE = 'https://api.sarvam.ai';
@@ -201,10 +201,19 @@ export async function chat(
       });
       if (response === undefined || response.status < 200 || response.status >= 300) return undefined;
       const body = parseJsonText(response.text) as
-        | { choices?: Array<{ message?: { content?: string } }> }
+        | { choices?: Array<{ message?: { content?: string }; finish_reason?: string }> }
         | undefined;
-      const content = body?.choices?.[0]?.message?.content;
-      return typeof content === 'string' && content !== '' ? content : undefined;
+      const choice = body?.choices?.[0];
+      const content = choice?.message?.content;
+      if (typeof content !== 'string' || content === '') {
+        // A 200 whose body carried no text was silent: say what the reply DID carry (2026-12-29).
+        logInfo(
+          `nyla-sarvam-empty-reply model=${model} status=${response.status} ` +
+            `finish=${String(choice?.finish_reason ?? '-')} bytes=${response.text.length}`,
+        );
+        return undefined;
+      }
+      return content;
     })(),
     CALL_TIMEOUT_MS,
   );
@@ -259,7 +268,11 @@ export async function summariseReport(transcript: string): Promise<AiSummary | u
   if (raw === undefined) return undefined;
   const json = readJson(raw);
   const summary = json?.['summary'];
-  if (typeof summary !== 'string' || summary.trim() === '') return undefined;
+  if (typeof summary !== 'string' || summary.trim() === '') {
+    // The model answered text that was not the JSON asked for — say so, without quoting it.
+    logInfo(`nyla-sarvam-unparsed model=sarvam-105b bytes=${raw.length}`);
+    return undefined;
+  }
   return { summary: summary.trim(), confidence: readConfidence(json?.['confidence']) };
 }
 

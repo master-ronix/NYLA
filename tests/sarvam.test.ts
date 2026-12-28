@@ -178,3 +178,33 @@ describe('the outbound path', () => {
     expect(first.method).toBe('POST');
   });
 });
+
+describe('the diagnostics', () => {
+  test('a 200 whose reply carries no text logs what it did carry, through the log port', async () => {
+    const logged: string[] = [];
+    captureRuntime({
+      tryResolve: (token: symbol) =>
+        token === Symbol.for('core.Secrets')
+          ? {
+              get: (key: string) => (key === 'SARVAM_API_KEY' ? 'sk-test' : undefined),
+              has: () => true,
+            }
+          : undefined,
+      log: {
+        info: async (message: string) => {
+          logged.push(message);
+          return null;
+        },
+        warn: async () => null,
+      },
+    });
+    stubFetch(() => ({ choices: [{ message: { content: null }, finish_reason: 'length' }] }));
+
+    const out = await chat('sarvam-105b', 'sys', 'user');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(out).toBeUndefined();
+    expect(logged[0]).toContain('nyla-sarvam-empty-reply');
+    expect(logged[0]).toContain('model=sarvam-105b');
+    expect(logged[0]).toContain('finish=length');
+  });
+});
