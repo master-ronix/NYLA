@@ -29,9 +29,16 @@ interface StoredRow {
   updatedAt: number;
 }
 
+interface ReportEntry {
+  reporters: string[];
+  updatedAt: number;
+}
+
 interface Ledger {
   heat: Record<string, StoredRow>;
   words: Partial<Record<WordTier, string[]>>;
+  /** messageId → the distinct members who reported it (mass report protection, 2026-12-29). */
+  reports: Record<string, ReportEntry>;
 }
 
 export interface LedgerSurface {
@@ -43,13 +50,16 @@ export interface LedgerSurface {
 const PRUNE_AFTER_MS = 14 * 24 * 60 * 60 * 1000;
 
 function emptyLedger(): Ledger {
-  return { heat: {}, words: {} };
+  return { heat: {}, words: {}, reports: {} };
 }
+
+/** A report tally older than this is stale and is pruned with the rest. */
+const REPORT_PRUNE_AFTER_MS = 24 * 60 * 60 * 1000;
 
 function readLedger(namespace: Record<string, unknown>): Ledger {
   const raw = namespace[LEDGER_KEY];
   if (raw === null || typeof raw !== 'object') return emptyLedger();
-  const candidate = raw as { heat?: unknown; words?: unknown };
+  const candidate = raw as { heat?: unknown; words?: unknown; reports?: unknown };
   const heat: Record<string, StoredRow> = {};
   if (candidate.heat !== null && typeof candidate.heat === 'object') {
     for (const [userId, value] of Object.entries(candidate.heat as Record<string, unknown>)) {
@@ -70,7 +80,21 @@ function readLedger(namespace: Record<string, unknown>): Ledger {
       if (Array.isArray(list)) words[tier] = list.filter((w): w is string => typeof w === 'string');
     }
   }
-  return { heat, words };
+  const reports: Record<string, ReportEntry> = {};
+  if (candidate.reports !== null && typeof candidate.reports === 'object') {
+    for (const [messageId, value] of Object.entries(candidate.reports as Record<string, unknown>)) {
+      const entry = value as Partial<ReportEntry> | null;
+      if (entry === null || typeof entry !== 'object') continue;
+      const reporters = Array.isArray(entry.reporters)
+        ? entry.reporters.filter((r): r is string => typeof r === 'string')
+        : [];
+      reports[messageId] = {
+        reporters,
+        updatedAt: typeof entry.updatedAt === 'number' ? entry.updatedAt : 0,
+      };
+    }
+  }
+  return { heat, words, reports };
 }
 
 export class ConfigHeatStore implements HeatStore {
@@ -103,6 +127,10 @@ export class ConfigHeatStore implements HeatStore {
     const cutoff = this.now() - PRUNE_AFTER_MS;
     for (const [userId, row] of Object.entries(ledger.heat)) {
       if (row.heat <= 0 && !row.muted && row.updatedAt < cutoff) delete ledger.heat[userId];
+    }
+    const reportCutoff = this.now() - REPORT_PRUNE_AFTER_MS;
+    for (const [messageId, entry] of Object.entries(ledger.reports)) {
+      if (entry.updatedAt < reportCutoff) delete ledger.reports[messageId];
     }
     await this.surface.write(guildId, { [LEDGER_KEY]: ledger });
   }
@@ -160,6 +188,23 @@ export class ConfigHeatStore implements HeatStore {
       const list = ledger.words[tier] ?? [];
       if (!list.includes(word)) ledger.words[tier] = [...list, word];
       await this.save(guildId, ledger);
+    });
+  }
+
+  async recordReport(
+    guildId: string,
+    messageId: string,
+    reporterId: string,
+  ): Promise<{ count: number; first: boolean }> {
+    return await this.serialise(guildId, async () => {
+      const ledger = await this.load(guildId);
+      const entry = ledger.reports[messageId] ?? { reporters: [], updatedAt: this.now() };
+      const first = !entry.reporters.includes(reporterId);
+      if (first) entry.reporters.push(reporterId);
+      entry.updatedAt = this.now();
+      ledger.reports[messageId] = entry;
+      await this.save(guildId, ledger);
+      return { count: entry.reporters.length, first };
     });
   }
 

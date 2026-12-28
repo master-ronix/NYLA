@@ -30,6 +30,13 @@ const SARVAM_BASE = 'https://api.sarvam.ai';
  */
 export const HARDCODED_SARVAM_API_KEY = '';
 
+/**
+ * THE SUMMARY MODEL (2026-12-29). sarvam-105b is the model for SUMMARISATION and nothing else: the report
+ * context, the media meaning. Translation is gemma4's job, an image's text is sarvam-vision-v1's, a voice
+ * note is saaras:v4's — each task on the model that does it.
+ */
+export const SUMMARY_MODEL = 'sarvam-105b';
+
 /** How long one call may take before the caller gives up and carries on without it. */
 const CALL_TIMEOUT_MS = 8000;
 
@@ -264,7 +271,7 @@ export async function translateToEnglish(
 export async function summariseReport(transcript: string): Promise<AiSummary | undefined> {
   if (transcript.trim() === '') return undefined;
   const raw = await chat(
-    'sarvam-105b',
+    SUMMARY_MODEL,
     'You are reading the messages around a reported Discord message. Say what happened in two or ' +
       'three short sentences, who said what to whom, and whether the reported message reads as a ' +
       'real violation or as banter. Reply with JSON only: ' +
@@ -280,7 +287,40 @@ export async function summariseReport(transcript: string): Promise<AiSummary | u
   const summary = json?.['summary'];
   if (typeof summary !== 'string' || summary.trim() === '') {
     // The model answered text that was not the JSON asked for — say so, without quoting it.
-    logInfo(`nyla-sarvam-unparsed model=sarvam-105b bytes=${raw.length}`);
+    logInfo(`nyla-sarvam-unparsed model=${SUMMARY_MODEL} bytes=${raw.length}`);
+    return undefined;
+  }
+  return { summary: summary.trim(), confidence: readConfidence(json?.['confidence']) };
+}
+
+/**
+ * The MEANING of a media attachment (2026-12-29) — not just the text taken out of it.
+ *
+ * The vision model reads an image's text and Saaras transcribes a voice note; this asks sarvam-105b what
+ * that content MEANS in a moderation sense: what it shows, and whether it reads as a rule violation
+ * (harassment, slurs, threats, spam, sexual content). Same JSON answer as the context summary.
+ */
+export async function assessMedia(
+  kind: 'image' | 'voice',
+  text: string,
+): Promise<AiSummary | undefined> {
+  if (text.trim() === '') return undefined;
+  const source = kind === 'image' ? 'an image attachment' : 'a voice note';
+  const raw = await chat(
+    SUMMARY_MODEL,
+    `You are reading the text taken from ${source} in a reported Discord message. Say what it shows ` +
+      'and whether it reads as a rule violation (harassment, slurs, threats, spam, sexual content). ' +
+      'Reply with JSON only: ' +
+      '{"summary":"<1-2 sentences>","confidence":<0 to 1>}. Confidence is how sure you are that it ' +
+      'breaks a rule.',
+    text.slice(0, 4000),
+    1200,
+  );
+  if (raw === undefined) return undefined;
+  const json = readJson(raw);
+  const summary = json?.['summary'];
+  if (typeof summary !== 'string' || summary.trim() === '') {
+    logInfo(`nyla-sarvam-unparsed model=${SUMMARY_MODEL} bytes=${raw.length}`);
     return undefined;
   }
   return { summary: summary.trim(), confidence: readConfidence(json?.['confidence']) };

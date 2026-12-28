@@ -24,6 +24,11 @@ const SETTINGS = {
   unmuteThreshold: 10,
   decayPerHour: 5,
   warnMember: true,
+  auditChannelId: null,
+  aiReviewEnabled: true,
+  aiContextMessages: 10,
+  aiMediaScan: true,
+  massReportThreshold: 3,
 };
 
 const sections = (blocks: readonly RenderBlock[]) =>
@@ -32,8 +37,8 @@ const sections = (blocks: readonly RenderBlock[]) =>
 describe('the wordguard panel', () => {
   const blocks = wordguardBlocks(SETTINGS, { invokerId: INV });
 
-  test('carries exactly the six controls', () => {
-    expect(sections(blocks)).toHaveLength(6);
+  test('carries exactly the eleven controls', () => {
+    expect(sections(blocks)).toHaveLength(11);
     expect(sections(blocks).map((s) => s.accessory.customId)).toEqual([
       `nyla:roleopen:${INV}:`,
       `nyla:hookopen:${INV}:`,
@@ -41,7 +46,28 @@ describe('the wordguard panel', () => {
       `nyla:limitopen:${INV}:`,
       `nyla:coolopen:${INV}:`,
       `nyla:warn:${INV}:`,
+      `nyla:auditopen:${INV}:`,
+      `nyla:ai:${INV}:`,
+      `nyla:ctxopen:${INV}:`,
+      `nyla:media:${INV}:`,
+      `nyla:massopen:${INV}:`,
     ]);
+  });
+
+  test('the audit channel, AI review, context depth, media scan and mass report each have their own row', () => {
+    expect(sections(blocks)[6]?.content).toContain('Audit channel');
+    expect(sections(blocks)[6]?.content).toContain('not set');
+    expect(sections(blocks)[7]?.content).toContain('AI review');
+    expect(sections(blocks)[8]?.content).toContain('AI context');
+    expect(sections(blocks)[9]?.content).toContain('Media scan');
+    expect(sections(blocks)[10]?.content).toContain('Mass report');
+    const off = wordguardBlocks(
+      { ...SETTINGS, aiReviewEnabled: false, aiMediaScan: false, massReportThreshold: 0 },
+      { invokerId: INV },
+    );
+    expect(sections(off)[7]?.content).toContain('off');
+    expect(sections(off)[9]?.content).toContain('off');
+    expect(sections(off)[10]?.content).toContain('off');
   });
 
   test('the review channel row shows the channel it is set to, or that none is', () => {

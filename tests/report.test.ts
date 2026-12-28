@@ -372,3 +372,32 @@ describe('the review controls', () => {
     expect(text(answer)).toContain('no report action');
   });
 });
+
+describe('mass report protection', () => {
+  test('enough distinct reporters delete the message; one reporter counts once', async () => {
+    config['massReportThreshold'] = 2;
+    const { guild, deleted } = fakeGuild();
+    await reportCommand.execute(interaction(guild), context());
+    expect(deleted).toHaveLength(0);
+    // the same reporter again does not add a second count
+    await reportCommand.execute(interaction(guild), context());
+    expect(deleted).toHaveLength(0);
+    // a second, distinct reporter reaches the threshold
+    const second = { ...interaction(guild), user: { id: '1174286711497429999' } };
+    const answer = (await reportCommand.execute(second, context())) as Record<string, unknown>;
+    expect(deleted).toEqual([MESSAGE]);
+    expect(text(answer)).toContain('the message was deleted');
+  });
+
+  test('threshold 0 turns the protection off', async () => {
+    config['massReportThreshold'] = 0;
+    const { guild, deleted } = fakeGuild();
+    for (const id of ['1', '2', '3', '4', '5']) {
+      await reportCommand.execute(
+        { ...interaction(guild), user: { id: `11742867114974290${id}` } },
+        context(),
+      );
+    }
+    expect(deleted).toHaveLength(0);
+  });
+});

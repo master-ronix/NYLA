@@ -12,11 +12,14 @@
  * Nothing here can fail the report: every call returns `undefined` on error, timeout or no key, and the
  * card carries what it has.
  */
-import { readImage, summariseReport, transcribeAudio, type AiSummary } from '../lib/sarvam.js';
+import { assessMedia, readImage, summariseReport, transcribeAudio, type AiSummary } from '../lib/sarvam.js';
 import { scanText, type WordLists } from './violation-scan.js';
 
 /** How many of each member's earlier messages go to the model. */
 const CONTEXT_MESSAGES = 10;
+
+/** How many other members' messages go to the model, so the channel's own flow is visible. */
+const OTHER_CONTEXT = 8;
 
 /** The fields of a reported message this file reads. */
 export interface ReportAiMessage {
@@ -43,8 +46,13 @@ export interface ReportAi {
   readonly context?: AiSummary;
   readonly vision?: string;
   readonly voice?: string;
+  /** What the media MEANS, not just the text taken from it (2026-12-29). */
+  readonly imageMeaning?: AiSummary;
+  readonly voiceMeaning?: AiSummary;
   /** The filtered words the transcript contains, masked — what a voice note was flagged for. */
   readonly voiceWords?: string;
+  /** The filtered words an image's text contains, masked (2026-12-29). */
+  readonly imageWords?: string;
 }
 
 /** A discord.js Collection is a Map with `values()`; an array is an array. Read either. */
@@ -79,14 +87,22 @@ function maskWord(word: string): string {
  *
  * Nothing is fetched when the channel cannot be read, and the reported message itself is the last line.
  */
-export async function surroundingTranscript(message: ReportAiMessage): Promise<string> {
+export async function surroundingTranscript(
+  message: ReportAiMessage,
+  contextMessages: number = CONTEXT_MESSAGES,
+): Promise<string> {
   const channel = message.channel;
   const fetchMessages = channel?.messages?.fetch;
   const messageId = message.id ?? '';
   if (typeof fetchMessages !== 'function' || messageId === '') return '';
+  const depth = Math.min(25, Math.max(1, Math.round(contextMessages)));
   let fetched: unknown;
   try {
-    fetched = await fetchMessages.call(channel?.messages, { limit: 40, before: messageId });
+    // Fetch enough to carry the two members' depth AND the rest of the room.
+    fetched = await fetchMessages.call(channel?.messages, {
+      limit: Math.min(100, Math.max(40, depth * 4)),
+      before: messageId,
+    });
   } catch {
     return '';
   }
@@ -97,21 +113,39 @@ export async function surroundingTranscript(message: ReportAiMessage): Promise<s
 
   const authorId = message.author?.id ?? '';
   const repliedAuthorId = message.referencedMessage?.author?.id;
-  const own =
-    authorId === '' ? [] : history.filter((m) => m.author?.id === authorId).slice(-CONTEXT_MESSAGES);
+  const own = authorId === '' ? [] : history.filter((m) => m.author?.id === authorId).slice(-depth);
   const replied =
     repliedAuthorId === undefined || repliedAuthorId === authorId
       ? []
-      : history.filter((m) => m.author?.id === repliedAuthorId).slice(-CONTEXT_MESSAGES);
+      : history.filter((m) => m.author?.id === repliedAuthorId).slice(-depth);
+  // THE REST OF THE ROOM (2026-12-29): a conversation is not two people. The other members' lines are
+  // what make a reply read as banter or as an attack, and they were missing from the transcript.
+  const others = history
+    .filter((m) => m.author?.id !== authorId && m.author?.id !== repliedAuthorId)
+    .slice(-OTHER_CONTEXT);
 
   const lines: string[] = [];
-  for (const entry of [...replied, ...own].sort((a, b) =>
+  const seen = new Set<string>();
+  for (const entry of [...replied, ...own, ...others].sort((a, b) =>
     (a.id ?? '') < (b.id ?? '') ? -1 : 1,
   )) {
-    const who = entry.author?.id === authorId ? 'REPORTED MEMBER' : 'REPLIED-TO MEMBER';
+    if (entry.id !== undefined) {
+      if (seen.has(entry.id)) continue;
+      seen.add(entry.id);
+    }
+    const who =
+      entry.author?.id === authorId
+        ? 'REPORTED MEMBER'
+        : entry.author?.id === repliedAuthorId
+          ? 'REPLIED-TO MEMBER'
+          : 'OTHER MEMBER';
     const text = clip(entry.content ?? '', 240);
     if (text !== '') lines.push(`${who}: ${text}`);
   }
+  // The message the report replied to is context in its own right, even when its author is not in the
+  // fetched window (2026-12-29).
+  const quoted = clip(message.referencedMessage?.content ?? '', 240);
+  if (quoted !== '') lines.push(`REPLIED-TO MESSAGE: ${quoted}`);
   // No surrounding messages, no transcript: the model is asked for CONTEXT, and the card already carries
   // the reported message itself — a transcript of one line would buy a summary of nothing.
   if (lines.length === 0) return '';
@@ -141,11 +175,23 @@ function firstMedia(
  * not hold the other up. A word list, when given, is run over a voice transcript so the card can say
  * which filtered words were spoken.
  */
+/** What the guild's AI review settings say about this reading (2026-12-29). */
+export interface ReportAiOptions {
+  /** `false` = no AI at all: no transcript is read and no model is called. */
+  readonly enabled?: boolean;
+  /** How many messages per member the transcript carries (1-25). */
+  readonly contextMessages?: number;
+  /** Whether the meaning of media is scanned, not just its text extracted. */
+  readonly mediaScan?: boolean;
+}
+
 export async function readReportAi(
   message: ReportAiMessage,
   lists?: WordLists,
+  options: ReportAiOptions = {},
 ): Promise<ReportAi> {
-  const transcript = await surroundingTranscript(message);
+  if (options.enabled === false) return {};
+  const transcript = await surroundingTranscript(message, options.contextMessages ?? CONTEXT_MESSAGES);
   const image = firstMedia(message, 'image');
   const audio = firstMedia(message, 'audio');
 
@@ -162,11 +208,30 @@ export async function readReportAi(
       voiceWords = hits.map((hit) => `${maskWord(hit.word)} (${hit.tier})`).join('  ·  ');
     }
   }
+  // THE WORD LISTS RUN OVER AN IMAGE'S TEXT TOO (2026-12-29): the same rule as a voice note.
+  let imageWords: string | undefined;
+  if (vision !== undefined && lists !== undefined) {
+    const hits = scanText(vision, lists);
+    if (hits.length > 0) {
+      imageWords = hits.map((hit) => `${maskWord(hit.word)} (${hit.tier})`).join('  ·  ');
+    }
+  }
+
+  // THE MEANING OF THE MEDIA (2026-12-29) — the summary model reads what the extracted text MEANS in a
+  // moderation sense, not just what it says. Off when the guild turned the media scan off.
+  const mediaScan = options.mediaScan !== false;
+  const [imageMeaning, voiceMeaning] = await Promise.all([
+    mediaScan && vision !== undefined ? assessMedia('image', vision) : Promise.resolve(undefined),
+    mediaScan && voice !== undefined ? assessMedia('voice', voice) : Promise.resolve(undefined),
+  ]);
 
   return {
     ...(context === undefined ? {} : { context }),
     ...(vision === undefined ? {} : { vision }),
     ...(voice === undefined ? {} : { voice }),
     ...(voiceWords === undefined ? {} : { voiceWords }),
+    ...(imageWords === undefined ? {} : { imageWords }),
+    ...(imageMeaning === undefined ? {} : { imageMeaning }),
+    ...(voiceMeaning === undefined ? {} : { voiceMeaning }),
   };
 }

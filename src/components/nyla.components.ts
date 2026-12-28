@@ -110,9 +110,14 @@ async function tierPanel(
 }
 
 /** What the guild's log surface is told about a change a control just made. */
-async function audit(guildId: string, title: string, lines: readonly string[]): Promise<void> {
+async function audit(
+  guildId: string,
+  title: string,
+  lines: readonly string[],
+  guild?: unknown,
+): Promise<void> {
   const settings = await settingsOf(guildId);
-  await auditCard(settings, title, lines);
+  await auditCard(settings, title, lines, guild);
 }
 
 /**
@@ -153,15 +158,20 @@ function roleSelectModal(customId: string): ModalPayload {
 }
 
 /** The review channel form: a channel dropdown, in the same LABEL row the role form uses. */
-function channelSelectModal(customId: string): ModalPayload {
+function channelSelectModal(
+  customId: string,
+  title = 'Review channel',
+  label = 'Review channel',
+  description = 'Where /Report forwards a reported message, with the Punish / Warn / Ignore controls',
+): ModalPayload {
   return {
     custom_id: customId,
-    title: 'Review channel',
+    title,
     components: [
       {
         type: 18,
-        label: 'Review channel',
-        description: 'Where /Report forwards a reported message, with the Punish / Warn / Ignore controls',
+        label,
+        description,
         component: {
           type: 8,
           custom_id: 'channel',
@@ -357,6 +367,163 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       ]);
       return await wordguard(guildId, invoker);
     },
+  },
+
+  // ── the AI review toggle (2026-12-29) ─────────────────────────────────────
+  {
+    customIdPrefix: 'nyla:ai:',
+    ack: 'update',
+    permissions: ADMIN,
+    deniedReason: DENIED,
+    build: async (inv) => {
+      const guildId = inv.guildId ?? '';
+      const invoker = invokerOf(inv);
+      if (guildId === '') return notice('NYLA works in a guild only.');
+      const current = await settingsOf(guildId);
+      const failure = await writePatch(guildId, { aiReviewEnabled: !current.aiReviewEnabled });
+      if (failure !== null) return await wordguard(guildId, invoker, failure);
+      await audit(guildId, 'NYLA · AI review', [
+        `**AI review** · ${!current.aiReviewEnabled ? 'on' : 'off'}`,
+        `-# by <@${invoker}>`,
+      ]);
+      return await wordguard(guildId, invoker);
+    },
+  },
+
+  // ── the media scan toggle ────────────────────────────────────────────────
+  {
+    customIdPrefix: 'nyla:media:',
+    ack: 'update',
+    permissions: ADMIN,
+    deniedReason: DENIED,
+    build: async (inv) => {
+      const guildId = inv.guildId ?? '';
+      const invoker = invokerOf(inv);
+      if (guildId === '') return notice('NYLA works in a guild only.');
+      const current = await settingsOf(guildId);
+      const failure = await writePatch(guildId, { aiMediaScan: !current.aiMediaScan });
+      if (failure !== null) return await wordguard(guildId, invoker, failure);
+      await audit(guildId, 'NYLA · media scan', [
+        `**Media scan** · ${!current.aiMediaScan ? 'on' : 'off'}`,
+        `-# by <@${invoker}>`,
+      ]);
+      return await wordguard(guildId, invoker);
+    },
+  },
+
+  // ── the AI context depth ──────────────────────────────────────────────────
+  {
+    customIdPrefix: 'nyla:ctxsave:',
+    ack: 'update',
+    permissions: ADMIN,
+    deniedReason: DENIED,
+    build: async (inv) => {
+      const guildId = inv.guildId ?? '';
+      const invoker = invokerOf(inv);
+      if (guildId === '') return notice('NYLA works in a guild only.');
+      const value = parseInteger(inv.fields?.['depth'], 1, 25);
+      if (value === null) {
+        return await wordguard(guildId, invoker, 'The AI context is a whole number of messages, 1 to 25.');
+      }
+      const failure = await writePatch(guildId, { aiContextMessages: value });
+      if (failure !== null) return await wordguard(guildId, invoker, failure);
+      await audit(guildId, 'NYLA · AI context', [
+        `**Messages each** · ${value}`,
+        `-# by <@${invoker}>`,
+      ]);
+      return await wordguard(guildId, invoker);
+    },
+  },
+  {
+    customIdPrefix: 'nyla:ctxopen:',
+    ack: 'none',
+    permissions: ADMIN,
+    deniedReason: DENIED,
+    build: async (inv) =>
+      textInputModal(`nyla:ctxsave:${invokerOf(inv)}:`, 'AI context', {
+        customId: 'depth',
+        label: 'Messages per member',
+        placeholder: '10',
+        style: 'short',
+        required: true,
+        maxLength: 2,
+      }),
+  },
+
+  // ── the mass report threshold ─────────────────────────────────────────────
+  {
+    customIdPrefix: 'nyla:masssave:',
+    ack: 'update',
+    permissions: ADMIN,
+    deniedReason: DENIED,
+    build: async (inv) => {
+      const guildId = inv.guildId ?? '';
+      const invoker = invokerOf(inv);
+      if (guildId === '') return notice('NYLA works in a guild only.');
+      const value = parseInteger(inv.fields?.['reports'], 0, 25);
+      if (value === null) {
+        return await wordguard(guildId, invoker, 'The mass report threshold is a whole number, 0 to 25.');
+      }
+      const failure = await writePatch(guildId, { massReportThreshold: value });
+      if (failure !== null) return await wordguard(guildId, invoker, failure);
+      await audit(guildId, 'NYLA · mass report', [
+        value === 0 ? '**Mass report** · off' : `**Reports that delete** · ${value}`,
+        `-# by <@${invoker}>`,
+      ]);
+      return await wordguard(guildId, invoker);
+    },
+  },
+  {
+    customIdPrefix: 'nyla:massopen:',
+    ack: 'none',
+    permissions: ADMIN,
+    deniedReason: DENIED,
+    build: async (inv) =>
+      textInputModal(`nyla:masssave:${invokerOf(inv)}:`, 'Mass report protection', {
+        customId: 'reports',
+        label: 'Reports that delete it (0 = off)',
+        placeholder: '3',
+        style: 'short',
+        required: true,
+        maxLength: 2,
+      }),
+  },
+
+  // ── the audit channel ─────────────────────────────────────────────────────
+  {
+    customIdPrefix: 'nyla:auditsave:',
+    ack: 'update',
+    permissions: ADMIN,
+    deniedReason: DENIED,
+    build: async (inv) => {
+      const guildId = inv.guildId ?? '';
+      const invoker = invokerOf(inv);
+      if (guildId === '') return notice('NYLA works in a guild only.');
+      const channelId = parseChannelId(inv.fields?.['channel']);
+      if (channelId === null) {
+        return await wordguard(guildId, invoker, 'That is not a channel id.');
+      }
+      const failure = await writePatch(guildId, { auditChannelId: channelId });
+      if (failure !== null) return await wordguard(guildId, invoker, failure);
+      await audit(guildId, 'NYLA · audit channel', [
+        `**Channel** · <#${channelId}>`,
+        `-# by <@${invoker}>`,
+      ]);
+      return await wordguard(guildId, invoker);
+    },
+  },
+  {
+    customIdPrefix: 'nyla:auditopen:',
+    ack: 'none',
+    permissions: ADMIN,
+    deniedReason: DENIED,
+    build: async (inv) =>
+      channelSelectModal(
+        `nyla:auditsave:${invokerOf(inv)}:`,
+        'Audit channel',
+        'Audit channel',
+        'Where NYLA posts what a moderator did and what a setting changed',
+      ),
   },
 
   // ── word lists ────────────────────────────────────────────────────────────

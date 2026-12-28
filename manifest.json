@@ -1,6 +1,6 @@
 {
   "name": "nyla",
-  "version": "3.7.4",
+  "version": "3.8.0",
   "description": "Graduated moderation: heat accrues per violation, decays hourly, and quarantines at a threshold.",
   "tier": "marketplace",
   "devUsername": "master-ronix",
@@ -25,7 +25,10 @@
       "nyla_prev": "assets/emoji/nyla_prev.png",
       "nyla_home": "assets/emoji/nyla_home.png",
       "nyla_next": "assets/emoji/nyla_next.png",
-      "nyla_review": "assets/emoji/nyla_review.png"
+      "nyla_review": "assets/emoji/nyla_review.png",
+      "nyla_ai": "assets/emoji/nyla_ai.png",
+      "nyla_audit": "assets/emoji/nyla_audit.png",
+      "nyla_mass": "assets/emoji/nyla_mass.png"
     }
   },
   "marketplaceCategory": "security",
@@ -102,10 +105,19 @@
     "nyla:page:",
     "nyla:revopen:",
     "nyla:revsave:",
-    "nyla:review:"
+    "nyla:review:",
+    "nyla:auditopen:",
+    "nyla:auditsave:",
+    "nyla:ai:",
+    "nyla:ctxopen:",
+    "nyla:ctxsave:",
+    "nyla:media:",
+    "nyla:massopen:",
+    "nyla:masssave:"
   ],
   "migrations": [
-    "001_nyla_heat"
+    "001_nyla_heat",
+    "002_nyla_reports"
   ],
   "locales": [
     "en-US"
@@ -126,7 +138,12 @@
     "deleteOnBanWord": true,
     "deleteOnRegex": true,
     "warnMember": true,
-    "reviewChannelId": null
+    "reviewChannelId": null,
+    "auditChannelId": null,
+    "aiReviewEnabled": true,
+    "aiContextMessages": 10,
+    "aiMediaScan": true,
+    "massReportThreshold": 3
   },
   "eventsCatalog": [],
   "render": {

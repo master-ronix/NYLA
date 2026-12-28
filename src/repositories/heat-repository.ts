@@ -45,6 +45,7 @@ export interface HeatRow {
 
 export const TABLE_HEAT = 'nyla_heat';
 export const TABLE_WORDS = 'nyla_words';
+export const TABLE_REPORTS = 'nyla_reports';
 
 export const WORD_TIERS = ['softword', 'badword', 'banword', 'whitelist', 'regex'] as const;
 export type WordTier = (typeof WORD_TIERS)[number];
@@ -94,6 +95,45 @@ export class HeatRepository {
         PRIMARY KEY (guild_id, tier, word)
       )
     `);
+    // MASS REPORT PROTECTION (2026-12-29): one row per (message, reporter).
+    await this.db.knex.raw(`
+      CREATE TABLE IF NOT EXISTS nyla_reports (
+        guild_id    TEXT   NOT NULL,
+        message_id  TEXT   NOT NULL,
+        reporter_id TEXT   NOT NULL,
+        created_at  BIGINT NOT NULL,
+        PRIMARY KEY (guild_id, message_id, reporter_id)
+      )
+    `);
+  }
+
+  /** Count a member's report of one message; a reporter counts once per message (2026-12-29). */
+  async recordReport(
+    guildId: string,
+    messageId: string,
+    reporterId: string,
+  ): Promise<{ count: number; first: boolean }> {
+    const existing = (await this.db
+      .knex(TABLE_REPORTS)
+      .where('guild_id', guildId)
+      .andWhere('message_id', messageId)
+      .andWhere('reporter_id', reporterId)
+      .first()) as Record<string, unknown> | undefined;
+    const first = existing === undefined || existing === null;
+    if (first) {
+      await this.db.knex(TABLE_REPORTS).insert({
+        guild_id: guildId,
+        message_id: messageId,
+        reporter_id: reporterId,
+        created_at: Date.now(),
+      });
+    }
+    const rows = (await this.db
+      .knex(TABLE_REPORTS)
+      .where('guild_id', guildId)
+      .andWhere('message_id', messageId)
+      .select(['reporter_id'])) as readonly Record<string, unknown>[];
+    return { count: rows.length, first };
   }
 
   async find(guildId: string, userId: string): Promise<HeatRow | null> {

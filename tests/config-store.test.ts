@@ -106,3 +106,27 @@ describe('the ledger in the module’s own config namespace', () => {
     });
   });
 });
+
+describe('mass report protection', () => {
+  test('a reporter counts once per message and distinct reporters add up', async () => {
+    const store = new ConfigHeatStore(namespace(), () => 1_000);
+    expect(await store.recordReport(GUILD, 'm1', 'u1')).toEqual({ count: 1, first: true });
+    expect(await store.recordReport(GUILD, 'm1', 'u1')).toEqual({ count: 1, first: false });
+    expect(await store.recordReport(GUILD, 'm1', 'u2')).toEqual({ count: 2, first: true });
+    // another message is its own tally
+    expect(await store.recordReport(GUILD, 'm2', 'u1')).toEqual({ count: 1, first: true });
+  });
+
+  test('a tally older than a day is pruned with the rest', async () => {
+    let now = 1_000;
+    const surface = namespace();
+    const store = new ConfigHeatStore(surface, () => now);
+    await store.recordReport(GUILD, 'm1', 'u1');
+    now = 1_000 + 25 * 60 * 60 * 1000;
+    await store.addWord(GUILD, 'badword', 'bad');
+    const ledger = surface.store[GUILD]?.[LEDGER_KEY] as
+      | { reports?: Record<string, unknown> }
+      | undefined;
+    expect(ledger?.reports?.['m1']).toBeUndefined();
+  });
+});

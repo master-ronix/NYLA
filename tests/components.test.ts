@@ -98,12 +98,15 @@ const words = (tier: string): string[] =>
 describe('a control that opens a modal', () => {
   const openers = nylaComponents.filter((c) => c.customIdPrefix.endsWith('open:'));
 
-  test('there is one for each of the five settings and each of the three lists', () => {
+  test('there is one for each setting (audit and AI review included) and each of the three lists', () => {
     expect(openers.map((c) => c.customIdPrefix).sort()).toEqual([
       'nyla:addopen:',
+      'nyla:auditopen:',
       'nyla:coolopen:',
+      'nyla:ctxopen:',
       'nyla:hookopen:',
       'nyla:limitopen:',
+      'nyla:massopen:',
       'nyla:revopen:',
       'nyla:roleopen:',
     ]);

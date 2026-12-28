@@ -36,6 +36,22 @@ export interface NylaSettings {
   readonly deleteOnRegex: boolean;
   /** Whether the member is told. A warning is a courtesy, not a penalty. */
   readonly warnMember: boolean;
+  /** Where the AUDIT trail goes (a mod action: punished, warned, ignored, a setting changed). */
+  readonly auditChannelId: string | null;
+  /**
+   * AI REVIEW (2026-12-29). The report card's AI reading: the context summary, the media meaning.
+   * Off means the card carries no AI lines and no model is called.
+   */
+  readonly aiReviewEnabled: boolean;
+  /** How many messages per member the context transcript carries (1-25). */
+  readonly aiContextMessages: number;
+  /** Whether the meaning of media is scanned (an image's text, a voice note), not just extracted. */
+  readonly aiMediaScan: boolean;
+  /**
+   * MASS REPORT PROTECTION: distinct reporters on one message before NYLA deletes it herself.
+   * `0` turns the protection off; one reporter can never count twice for the same message.
+   */
+  readonly massReportThreshold: number;
 }
 
 export const DEFAULT_SETTINGS: NylaSettings = {
@@ -55,6 +71,11 @@ export const DEFAULT_SETTINGS: NylaSettings = {
   deleteOnBanWord: true,
   deleteOnRegex: true,
   warnMember: true,
+  auditChannelId: null,
+  aiReviewEnabled: true,
+  aiContextMessages: 10,
+  aiMediaScan: true,
+  massReportThreshold: 3,
 };
 
 function numberOr(value: unknown, fallback: number): number {
@@ -70,6 +91,12 @@ function stringOrNull(value: unknown): string | null {
 
 function booleanOr(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback;
+}
+
+/** A whole number inside a range, or the fallback. */
+function clampInt(value: unknown, fallback: number, lo: number, hi: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(hi, Math.max(lo, Math.round(value)));
 }
 
 /**
@@ -98,5 +125,20 @@ export function parseSettings(config: Readonly<Record<string, unknown>> | undefi
     deleteOnBanWord: booleanOr(source['deleteOnBanWord'], DEFAULT_SETTINGS.deleteOnBanWord),
     deleteOnRegex: booleanOr(source['deleteOnRegex'], DEFAULT_SETTINGS.deleteOnRegex),
     warnMember: booleanOr(source['warnMember'], DEFAULT_SETTINGS.warnMember),
+    auditChannelId: stringOrNull(source['auditChannelId']),
+    aiReviewEnabled: booleanOr(source['aiReviewEnabled'], DEFAULT_SETTINGS.aiReviewEnabled),
+    aiContextMessages: clampInt(
+      source['aiContextMessages'],
+      DEFAULT_SETTINGS.aiContextMessages,
+      1,
+      25,
+    ),
+    aiMediaScan: booleanOr(source['aiMediaScan'], DEFAULT_SETTINGS.aiMediaScan),
+    massReportThreshold: clampInt(
+      source['massReportThreshold'],
+      DEFAULT_SETTINGS.massReportThreshold,
+      0,
+      25,
+    ),
   };
 }

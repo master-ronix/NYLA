@@ -82,6 +82,11 @@ export function wordguardBlocks(
     readonly unmuteThreshold: number;
     readonly decayPerHour: number;
     readonly warnMember: boolean;
+    readonly auditChannelId: string | null;
+    readonly aiReviewEnabled: boolean;
+    readonly aiContextMessages: number;
+    readonly aiMediaScan: boolean;
+    readonly massReportThreshold: number;
   },
   ctx: RenderCtx,
 ): RenderBlock[] {
@@ -125,6 +130,50 @@ export function wordguardBlocks(
         style: settings.warnMember ? 3 : 4,
         emojiName: settings.warnMember ? 'nyla_toggle_on' : 'nyla_toggle_off',
       }),
+    },
+    // ── AUDIT & WEBHOOK (2026-12-29) — its own row, separate from the violation log webhook ──
+    {
+      kind: 'section',
+      content: `**Audit channel** · ${
+        settings.auditChannelId === null ? 'not set' : `<#${settings.auditChannelId}>`
+      }`,
+      accessory: button({ customId: `nyla:auditopen:${inv}:`, style: 2, emojiName: 'nyla_audit' }),
+    },
+    // ── AI REVIEWS (2026-12-29) — the report card's AI reading, its context depth and media scan ──
+    {
+      kind: 'section',
+      content: settings.aiReviewEnabled ? '**AI review** · on' : '**AI review** · off',
+      accessory: button({
+        customId: `nyla:ai:${inv}:`,
+        style: settings.aiReviewEnabled ? 3 : 4,
+        emojiName: settings.aiReviewEnabled ? 'nyla_toggle_on' : 'nyla_toggle_off',
+      }),
+    },
+    {
+      kind: 'section',
+      content: `**AI context** · **${settings.aiContextMessages}** message${
+        settings.aiContextMessages === 1 ? '' : 's'
+      } each`,
+      accessory: button({ customId: `nyla:ctxopen:${inv}:`, style: 2, emojiName: 'nyla_ai' }),
+    },
+    {
+      kind: 'section',
+      content: settings.aiMediaScan ? '**Media scan** · on' : '**Media scan** · off',
+      accessory: button({
+        customId: `nyla:media:${inv}:`,
+        style: settings.aiMediaScan ? 3 : 4,
+        emojiName: settings.aiMediaScan ? 'nyla_toggle_on' : 'nyla_toggle_off',
+      }),
+    },
+    {
+      kind: 'section',
+      content:
+        settings.massReportThreshold === 0
+          ? '**Mass report** · off'
+          : `**Mass report** · **${settings.massReportThreshold}** report${
+              settings.massReportThreshold === 1 ? '' : 's'
+            } deletes`,
+      accessory: button({ customId: `nyla:massopen:${inv}:`, style: 2, emojiName: 'nyla_mass' }),
     },
   ];
 }

@@ -21,9 +21,10 @@ import {
   type CommandPageData,
   type ComponentsV2Message,
 } from '@quixotic_mnemonics/swastik';
-import { channelOf, framed, notice, sendDirect } from '../lib/discord.js';
+import { channelOf, deleteMessageOutcome, framed, notice, sendDirect } from '../lib/discord.js';
 import { heatStore, settingsFor } from '../lib/runtime.js';
 import { readReportAi, type ReportAi } from '../services/report-ai.js';
+import { auditCard } from '../services/moderation.js';
 import { guildIdOf, userIdOf, type CommandInteractionLike } from './interaction.js';
 
 /** Discord's red — an incident, as on a violation card. */
@@ -164,7 +165,18 @@ export function reportCard(
     );
   }
   if (ai.vision !== undefined) lines.push(`**Image text** · ${clip(ai.vision, 400)}`);
+  if (ai.imageWords !== undefined) lines.push(`**Words in the image** · ${ai.imageWords}`);
+  if (ai.imageMeaning !== undefined) {
+    lines.push(
+      `**Image meaning** · ${ai.imageMeaning.summary}\n-# confidence ${ai.imageMeaning.confidence.toFixed(2)}`,
+    );
+  }
   if (ai.voice !== undefined) lines.push(`**Voice note** · ${clip(ai.voice, 400)}`);
+  if (ai.voiceMeaning !== undefined) {
+    lines.push(
+      `**Voice meaning** · ${ai.voiceMeaning.summary}\n-# confidence ${ai.voiceMeaning.confidence.toFixed(2)}`,
+    );
+  }
   if (ai.voiceWords !== undefined) lines.push(`**Words in the voice note** · ${ai.voiceWords}`);
 
   if (message.url !== undefined) lines.push(`-# [jump to the message](${message.url})`);
@@ -231,7 +243,46 @@ const execute = async (
     // model over an image, Saaras over a voice note. Each is optional and none can fail the report.
     const store = heatStore();
     const lists = store === undefined ? undefined : await store.words(guildId).catch(() => undefined);
-    const ai = await readReportAi(target, lists);
+
+    // MASS REPORT PROTECTION (2026-12-29): enough DISTINCT members reporting one message delete it,
+    // without waiting for a moderator. A reporter counts once per message, so one member cannot drive
+    // the tally; `massReportThreshold` 0 turns it off.
+    const threshold = settings.massReportThreshold;
+    let massOutcome: 'deleted' | 'gone' | 'failed' | undefined;
+    if (threshold > 0 && store?.recordReport !== undefined) {
+      const tally = await store
+        .recordReport(guildId, target.id ?? '', reporterId)
+        .catch(() => undefined);
+      if (tally !== undefined && tally.count >= threshold) {
+        massOutcome = await deleteMessageOutcome(
+          interaction.guild as never,
+          target.channelId ?? '',
+          target.id ?? '',
+        );
+        await auditCard(
+          settings,
+          'NYLA · mass report',
+          [
+            `**Message** · <@${authorId}>  ·  <#${target.channelId ?? ''}>`,
+            `**Reporters** · ${tally.count}`,
+            `**Actions** · ${
+              massOutcome === 'deleted'
+                ? 'message deleted'
+                : massOutcome === 'gone'
+                  ? 'message already gone'
+                  : 'message not deleted'
+            }`,
+          ],
+          interaction.guild,
+        );
+      }
+    }
+
+    const ai = await readReportAi(target, lists, {
+      enabled: settings.aiReviewEnabled,
+      contextMessages: settings.aiContextMessages,
+      mediaScan: settings.aiMediaScan,
+    });
     const delivered = await sendDirect(channel, reportCard(target, reporterId, ai));
     if (!delivered) {
       return say([
@@ -241,6 +292,9 @@ const execute = async (
     }
   return say([
     `**Report sent** · <#${reviewChannelId}>`,
+    ...(massOutcome === 'deleted'
+      ? ['-# Enough members reported it — the message was deleted.']
+      : []),
     '-# A moderator will review it.',
   ]);
 };

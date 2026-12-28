@@ -175,3 +175,76 @@ describe('readReportAi', () => {
     expect(called).toBe(0);
   });
 });
+
+describe('robust context and the media meaning', () => {
+  const THIRD = '200000000000000003';
+
+  test('the transcript carries the other members’ lines and the replied-to message', async () => {
+    const transcript = await surroundingTranscript({
+      id: '004',
+      content: 'reported',
+      author: { id: AUTHOR },
+      referencedMessage: { id: '003', content: 'what', author: { id: THIRD } },
+      channel: {
+        messages: {
+          fetch: async () => [
+            { id: '001', content: 'hey', author: { id: OTHER } },
+            { id: '002', content: 'hi', author: { id: AUTHOR } },
+            { id: '003', content: 'what', author: { id: THIRD } },
+          ],
+        },
+      },
+    });
+    expect(transcript).toContain('OTHER MEMBER: hey');
+    expect(transcript).toContain('REPLIED-TO MEMBER: what');
+    expect(transcript).toContain('REPLIED-TO MESSAGE: what');
+  });
+
+  test('the transcript depth follows the setting', async () => {
+    const transcript = await surroundingTranscript(reported(), 2);
+    const own = transcript.split('\n').filter((line) => line.startsWith('REPORTED MEMBER:'));
+    expect(own).toHaveLength(2);
+  });
+
+  test('enabled: false makes no call at all', async () => {
+    let called = 0;
+    globalThis.fetch = (async () => {
+      called += 1;
+      return { ok: true, status: 200, json: async () => ({}) };
+    }) as unknown as typeof fetch;
+    const ai = await readReportAi(reported(), undefined, { enabled: false });
+    expect(ai).toEqual({});
+    expect(called).toBe(0);
+  });
+
+  test('the meaning of an image is asked of the summary model, not just its text', async () => {
+    globalThis.fetch = (async (url: string) => {
+      if (String(url).includes('/doc-ai/v1/job/parse')) {
+        return { ok: true, status: 200, json: async () => ({ job_id: 'job-1' }) };
+      }
+      if (String(url).includes('/status')) {
+        return { ok: true, status: 200, json: async () => ({ status: 'completed' }) };
+      }
+      if (String(url).includes('/results')) {
+        return { ok: true, status: 200, json: async () => ({ pages: [{ blocks: [{ text: 'BUY NOW' }] }] }) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          choices: [{ message: { content: '{"summary":"A row.","confidence":0.7}' } }],
+        }),
+      };
+    }) as unknown as typeof fetch;
+
+    const ai = await readReportAi(
+      reported({
+        attachments: [
+          { url: 'https://cdn.discordapp.com/a.png', name: 'a.png', contentType: 'image/png' },
+        ],
+      }),
+    );
+    expect(ai.vision).toBe('BUY NOW');
+    expect(ai.imageMeaning).toEqual({ summary: 'A row.', confidence: 0.7 });
+  });
+});

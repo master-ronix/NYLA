@@ -104,19 +104,27 @@ function clip(text: string, max: number): string {
 }
 
 /**
- * A control's change, posted to the webhook the guild configured.
+ * A control's change, posted to the guild's AUDIT surface (2026-12-29).
  *
- * A control handler is handed a guildId and no guild object, so the channel half of `logViolation` is
- * unavailable there — the webhook is the only log surface a component can reach. That is what makes a
- * configuration change auditable: the same webhook that receives violations receives who changed what.
+ * The audit channel has its own row on `/wordguard` (`auditChannelId`), separate from the violation log:
+ * when the handler has a guild object and a channel is set, the card goes there; otherwise the log
+ * webhook receives it, as before.
  */
 export async function auditCard(
   settings: NylaSettings,
   title: string,
   lines: readonly string[],
+  guild?: unknown,
 ): Promise<void> {
+  const payload = framed('Nyla', [`**${title}**`, ...lines], ACCENT_AUDIT);
+  const channel =
+    guild === undefined ? undefined : channelOf(guild as GuildLike, settings.auditChannelId);
+  if (channel !== undefined) {
+    await sendDirect(channel, payload);
+    return;
+  }
   if (settings.logWebhookUrl === null) return;
-  await postWebhook(settings.logWebhookUrl, framed('Nyla', [`**${title}**`, ...lines], ACCENT_AUDIT));
+  await postWebhook(settings.logWebhookUrl, payload);
 }
 
 /** What a violation card says — the original bot's fields, in the framework's own components. */

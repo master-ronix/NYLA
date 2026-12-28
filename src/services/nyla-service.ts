@@ -10,6 +10,13 @@ import type { HeatRow, WordTier } from '../repositories/heat-repository.js';
 import type { WordLists } from './violation-scan.js';
 
 /** The half of the repository this service uses. */
+/** How many distinct members have reported one message (2026-12-29). */
+export interface ReportTally {
+  readonly count: number;
+  /** True when this reporter had not reported that message before. */
+  readonly first: boolean;
+}
+
 export interface HeatStore {
   find(guildId: string, userId: string): Promise<HeatRow | null>;
   upsert(row: HeatRow): Promise<void>;
@@ -19,6 +26,11 @@ export interface HeatStore {
   hasWord(guildId: string, tier: WordTier, word: string): Promise<boolean>;
   addWord(guildId: string, tier: WordTier, word: string): Promise<void>;
   removeWord(guildId: string, tier: WordTier, word: string): Promise<number>;
+  /**
+   * MASS REPORT PROTECTION (2026-12-29): count a member's report of one message. A reporter counts once
+   * per message, so one member cannot drive the tally. Absent on a store that keeps no report counts.
+   */
+  recordReport?(guildId: string, messageId: string, reporterId: string): Promise<ReportTally>;
 }
 
 export interface Standing {

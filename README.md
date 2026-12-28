@@ -104,9 +104,19 @@ Four Sarvam models, every one optional: with no key, nothing is called and NYLA 
 | Model | When | What it gives |
 |---|---|---|
 | `gemma4` | a message the English word lists did not catch | a literal English rendering, then the same tier rules |
-| `sarvam-105b` | a `/Report` | the context around the reported message — the reported member's previous ten messages and the previous ten of the member they replied to — summarised, with a confidence |
+| `sarvam-105b` | a `/Report` | the context summary AND the media meaning — the only model NYLA summarises with (`SUMMARY_MODEL`) |
 | `sarvam-vision-v1` | a reported image | the text inside it (Document AI parse) |
 | `saaras:v4` | a reported voice note | an English transcript, run through the word lists |
+
+**The context transcript (3.8.0).** The reported member's previous `aiContextMessages` messages, the same
+depth for the member they replied to, the rest of the room's last eight messages, the replied-to message's
+own text, then the reported message. One line per message, labelled `REPORTED MEMBER` / `REPLIED-TO MEMBER`
+/ `OTHER MEMBER`.
+
+**The media meaning (3.8.0).** The vision text and the voice transcript are not only read out — `sarvam-105b`
+is asked what they MEAN in a moderation sense (what it shows, whether it reads as a violation, with a
+confidence). Both texts also run through the word lists (`imageWords`, `voiceWords`). Off when the guild
+turns `aiMediaScan` off.
 
 **Why the translation.** The word lists are English, so a Turkish or Russian insult is invisible to them.
 The English scan runs first because it is free; only a message it did not catch goes to `gemma4`, which is
@@ -188,6 +198,12 @@ Two things a webhook needs that are easy to miss, and both are load-bearing:
 | `decayPerHour` | `5` | heat lost per hour, applied on read |
 | `deleteOnBadWord` `deleteOnBanWord` `deleteOnRegex` | `true` | which tiers delete the message |
 | `warnMember` | `true` | whether the member is told |
+| `reviewChannelId` | `null` | where `/Report` forwards a reported message, with Punish / Warn / Ignore |
+| `auditChannelId` | `null` | where the audit trail (a moderator's action, a setting change) goes; the log webhook when unset |
+| `aiReviewEnabled` | `true` | the report card's AI reading; off means no model is called |
+| `aiContextMessages` | `10` | messages per member in the context transcript (1-25) |
+| `aiMediaScan` | `true` | scan the MEANING of media, not just its text |
+| `massReportThreshold` | `3` | distinct reporters on one message before NYLA deletes it; `0` = off, one reporter counts once |
 
 ## Prerequisites — outside this repository
 

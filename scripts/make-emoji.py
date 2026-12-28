@@ -74,6 +74,29 @@ def glyph_flag(d):
     polyline(d, [(0.32, 0.22), (0.72, 0.34), (0.32, 0.50)])
 
 
+def glyph_spark(d):
+    # A four-point spark — the AI review.
+    line(d, [(0.50, 0.18), (0.50, 0.82)])
+    line(d, [(0.18, 0.50), (0.82, 0.50)])
+    polyline(d, [(0.50, 0.30), (0.70, 0.50), (0.50, 0.70), (0.30, 0.50)], closed=True)
+
+
+def glyph_clip(d):
+    # A clipboard — the audit trail.
+    polyline(d, [(0.28, 0.26), (0.28, 0.84), (0.72, 0.84), (0.72, 0.26)])
+    polyline(d, [(0.40, 0.26), (0.40, 0.16), (0.60, 0.16), (0.60, 0.26)])
+    line(d, [(0.38, 0.46), (0.62, 0.46)])
+    line(d, [(0.38, 0.60), (0.62, 0.60)])
+    line(d, [(0.38, 0.72), (0.54, 0.72)])
+
+
+def glyph_stack(d):
+    # Three stacked bars — the mass report count.
+    line(d, [(0.24, 0.34), (0.76, 0.34)])
+    line(d, [(0.24, 0.50), (0.76, 0.50)])
+    line(d, [(0.24, 0.66), (0.76, 0.66)])
+
+
 def glyph_check(d):
     line(d, [(0.26, 0.52), (0.43, 0.69), (0.74, 0.32)])
 
@@ -145,6 +168,9 @@ BADGES = {
     'nyla_threshold': ((0xff, 0xb0, 0x2e), (0xe0, 0x7a, 0x00), glyph_gauge),
     'nyla_cooldown':  ((0x2c, 0xc4, 0xc0), (0x0b, 0x8a, 0x8a), glyph_hourglass),
     'nyla_review':    ((0xed, 0x42, 0x45), (0xa8, 0x1f, 0x22), glyph_flag),
+    'nyla_ai':        ((0x8b, 0x5c, 0xf6), (0x5b, 0x21, 0xb6), glyph_spark),
+    'nyla_audit':     ((0x60, 0x7d, 0x8b), (0x37, 0x47, 0x4f), glyph_clip),
+    'nyla_mass':      ((0xff, 0x6b, 0x6b), (0xc2, 0x2a, 0x2a), glyph_stack),
 }
 
 MONO = {
