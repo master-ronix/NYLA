@@ -103,8 +103,12 @@ describe('the component surface', () => {
   });
 
   test('a control that opens a modal does not acknowledge the press', () => {
+    // `nyla:aiopen:` opens the AI & audit PANEL (a re-rendered page, ack update), not a modal.
+    const PANEL_OPENERS = new Set(['nyla:aiopen:']);
     for (const handler of components) {
-      if (handler.customIdPrefix.endsWith('open:')) expect(handler.ack).toBe('none');
+      if (handler.customIdPrefix.endsWith('open:') && !PANEL_OPENERS.has(handler.customIdPrefix)) {
+        expect(handler.ack).toBe('none');
+      }
     }
   });
 

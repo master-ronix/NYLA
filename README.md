@@ -210,11 +210,15 @@ Two things a webhook needs that are easy to miss, and both are load-bearing:
 | `deleteOnBadWord` `deleteOnBanWord` `deleteOnRegex` | `true` | which tiers delete the message |
 | `warnMember` | `true` | whether the member is told |
 | `reviewChannelId` | `null` | where `/Report` forwards a reported message, with Punish / Warn / Ignore |
-| `auditChannelId` | `null` | where the audit trail (a moderator's action, a setting change) goes; the log webhook when unset |
+| `auditChannelId` | `null` | where the audit trail (a moderator's action, a setting change) goes; the log webhook when unset — on the **AI review & audit** panel (`/wordguard` → the `AI review & audit` row) |
 | `aiReviewEnabled` | `true` | the report card's AI reading; off means no model is called |
 | `aiContextMessages` | `10` | messages per member in the context transcript (1-25) |
 | `aiMediaScan` | `true` | scan the MEANING of media, not just its text |
 | `massReportThreshold` | `3` | distinct reporters on one message before NYLA deletes it; `0` = off, one reporter counts once |
+
+`/wordguard` carries six setting rows plus the **AI review & audit** row, which opens the sub-panel with the
+audit channel, AI review, AI context depth, media scan and mass report (and a Back row). Eleven rows on one
+page exceeded Discord's 40-component ceiling — `/wordguard` failed with MODULE_ERROR (2026-12-29).
 
 ## Prerequisites — outside this repository
 

@@ -96,7 +96,10 @@ const words = (tier: string): string[] =>
   (tables['nyla_words'] ?? []).filter((r) => r['tier'] === tier).map((r) => String(r['word']));
 
 describe('a control that opens a modal', () => {
-  const openers = nylaComponents.filter((c) => c.customIdPrefix.endsWith('open:'));
+  // `nyla:aiopen:` opens the AI & audit panel, not a modal.
+  const openers = nylaComponents.filter(
+    (c) => c.customIdPrefix.endsWith('open:') && c.customIdPrefix !== 'nyla:aiopen:',
+  );
 
   test('there is one for each setting (audit and AI review included) and each of the three lists', () => {
     expect(openers.map((c) => c.customIdPrefix).sort()).toEqual([

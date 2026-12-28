@@ -133,11 +133,23 @@ function fakeGuild(opts: { channel?: boolean; member?: boolean } = {}) {
           }
           return {
             messages: {
-              fetch: async (messageId: string) => ({
-                delete: async () => {
-                  deleted.push(messageId);
-                },
-              }),
+              // A string argument is a by-id read (the delete path); an options object is the
+              // history list a report's context reads (2026-12-29).
+              fetch: async (arg: unknown) =>
+                typeof arg === 'string'
+                  ? {
+                      delete: async () => {
+                        deleted.push(arg);
+                      },
+                    }
+                  : [
+                      {
+                        id: MESSAGE,
+                        content: 'look at this https://example.invalid',
+                        channelId: CHANNEL,
+                        author: { id: AUTHOR, username: 'someone' },
+                      },
+                    ],
             },
           };
         },
@@ -293,6 +305,16 @@ describe('/Report — the command', () => {
     expect(JSON.stringify(sent[0])).toContain(`<@${AUTHOR}>`);
     expect(text(answer)).toContain('Report sent');
     expect(text(answer)).toContain(`<#${REVIEW}>`);
+  });
+
+  test('the card carries the message recovered from the channel history', async () => {
+    const { guild, sent } = fakeGuild();
+    await call('nyla:rsave:', [INV, AUTHOR, MESSAGE, CHANNEL], {
+      guild,
+      fields: { reason: 'they are posting a gambling site' },
+    });
+    // the modal submit carries ids only — the content must come back from the history
+    expect(JSON.stringify(sent[0])).toContain('look at this');
   });
 
   test('refuses a reason that is too short', async () => {

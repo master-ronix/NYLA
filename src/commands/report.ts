@@ -294,23 +294,46 @@ export async function fileReport(input: FileReportInput): Promise<FileReportResu
     };
   }
 
-  // The message the report named, fetched fresh — a modal submit carries ids only.
-  let target: ReportedMessage | undefined;
+  // THE MESSAGE, FROM THE CHANNEL HISTORY (2026-12-29).
+  //
+  // A modal submit carries ids only. The channel shim's fetch answers a LIST of messages (a
+  // `{ limit, before }` read), not one by id — calling it with the id returned an array, so the card
+  // had no content, no attachments and no channel, and the whole AI reading was skipped. The message
+  // is found by id in the history, and the channel is attached so the transcript can read around it.
+  const sourceChannel = channelOf(guild as never, channelId);
+  let found: ReportedMessage | undefined;
   try {
-    const sourceChannel = channelOf(guild as never, channelId);
-    target = (await sourceChannel?.messages?.fetch?.(messageId)) as ReportedMessage | undefined;
+    const fetchMessages = (
+      sourceChannel as
+        | { messages?: { fetch?(options: unknown): Promise<unknown> } }
+        | undefined
+    )?.messages?.fetch;
+    const fetched =
+      typeof fetchMessages === 'function'
+        ? await fetchMessages.call((sourceChannel as { messages?: unknown }).messages, {
+            limit: 100,
+          })
+        : undefined;
+    const list = items<ReportedMessage>(fetched);
+    found = list.find((entry) => entry.id === messageId);
   } catch {
-    target = undefined;
+    found = undefined;
   }
-  const message: ReportedMessage =
-    target !== undefined && target !== null
-      ? {
-          ...target,
-          id: target.id ?? messageId,
-          channelId: target.channelId ?? channelId,
-          author: target.author ?? { id: authorId },
-        }
-      : { id: messageId, channelId, author: { id: authorId } };
+  const message: ReportedMessage = {
+    id: messageId,
+    channelId,
+    author: found?.author ?? { id: authorId },
+    ...(found?.content === undefined ? {} : { content: found.content }),
+    ...(found?.url === undefined ? {} : { url: found.url }),
+    ...(found?.attachments === undefined ? {} : { attachments: found.attachments }),
+    ...(found?.embeds === undefined ? {} : { embeds: found.embeds }),
+    ...(found?.referencedMessage === undefined
+      ? {}
+      : { referencedMessage: found.referencedMessage }),
+    ...(sourceChannel === undefined
+      ? {}
+      : { channel: sourceChannel as unknown as NonNullable<ReportedMessage['channel']> }),
+  };
 
   const store = heatStore();
   const lists = store === undefined ? undefined : await store.words(guildId).catch(() => undefined);

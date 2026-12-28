@@ -254,9 +254,11 @@ export async function translateToEnglish(
   if (text.trim() === '') return undefined;
   const raw = await chat(
     'gemma4',
-    'You translate Discord messages into English. Keep the original meaning, intent, tone and any ' +
-      'insults or slurs exactly — never soften, censor or explain them. If the message is already ' +
-      'English, return it unchanged. Reply with JSON only: ' +
+    'You translate Discord messages into English for a word-list check. Keep the original meaning, ' +
+      'intent, tone and any insults or slurs exactly — never soften, censor or explain them. ' +
+      'TRANSLATE THE MEANING, NOT THE SOUND: a Hindi word for gambling is "gambling", never the ' +
+      'transliteration "satta"; "जुआ" is "gambling", "सट्टा" is "betting". If the message is already ' +
+      'English, return it unchanged. Reply with ONE JSON object and nothing else: ' +
       '{"language":"<language name>","english":"<the English text>"}.',
     text.slice(0, 1500),
     // A 1500-character message needs more than 300 tokens to re-emit as JSON (2026-12-29).
@@ -282,6 +284,13 @@ export async function translateToEnglish(
     }
   }
   if (typeof english !== 'string' || english.trim() === '') {
+    // THE MODEL ANSWERED PROSE, NOT THE JSON (2026-12-29). A plain-English rendering is still a
+    // rendering: the word lists read it like any other. Only a JSON-looking fragment that yielded
+    // nothing is a failure.
+    const plain = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+    if (plain !== '' && !plain.startsWith('{')) {
+      return { english: plain.slice(0, 1500), language: 'unknown' };
+    }
     logInfo(`nyla-sarvam-unparsed model=gemma4 bytes=${raw.length}`);
     return undefined;
   }

@@ -4,6 +4,7 @@ import { parseInteger, parseRoleId, parseWebhookUrl, parseWord } from '../src/wo
 import {
   PAGE_SIZE,
   TIERS,
+  aiReviewBlocks,
   deleteCustomId,
   paginate,
   readDeletePayload,
@@ -37,8 +38,10 @@ const sections = (blocks: readonly RenderBlock[]) =>
 describe('the wordguard panel', () => {
   const blocks = wordguardBlocks(SETTINGS, { invokerId: INV });
 
-  test('carries exactly the eleven controls', () => {
-    expect(sections(blocks)).toHaveLength(11);
+  test('carries exactly the seven controls — six settings and the AI & audit row', () => {
+    // ELEVEN ROWS WAS PAST DISCORD'S 40-COMPONENT CEILING (2026-12-29) — /wordguard failed with
+    // MODULE_ERROR. The five AI/audit rows live on their own panel now.
+    expect(sections(blocks)).toHaveLength(7);
     expect(sections(blocks).map((s) => s.accessory.customId)).toEqual([
       `nyla:roleopen:${INV}:`,
       `nyla:hookopen:${INV}:`,
@@ -46,28 +49,34 @@ describe('the wordguard panel', () => {
       `nyla:limitopen:${INV}:`,
       `nyla:coolopen:${INV}:`,
       `nyla:warn:${INV}:`,
+      `nyla:aiopen:${INV}:`,
+    ]);
+  });
+
+  test('the AI review & audit panel carries the audit channel, AI review, context, media and mass report', () => {
+    const panel = aiReviewBlocks(SETTINGS, { invokerId: INV });
+    expect(sections(panel)).toHaveLength(6);
+    expect(sections(panel).map((s) => s.accessory.customId)).toEqual([
       `nyla:auditopen:${INV}:`,
       `nyla:ai:${INV}:`,
       `nyla:ctxopen:${INV}:`,
       `nyla:media:${INV}:`,
       `nyla:massopen:${INV}:`,
+      `nyla:back:${INV}:`,
     ]);
-  });
-
-  test('the audit channel, AI review, context depth, media scan and mass report each have their own row', () => {
-    expect(sections(blocks)[6]?.content).toContain('Audit channel');
-    expect(sections(blocks)[6]?.content).toContain('not set');
-    expect(sections(blocks)[7]?.content).toContain('AI review');
-    expect(sections(blocks)[8]?.content).toContain('AI context');
-    expect(sections(blocks)[9]?.content).toContain('Media scan');
-    expect(sections(blocks)[10]?.content).toContain('Mass report');
-    const off = wordguardBlocks(
+    expect(sections(panel)[0]?.content).toContain('Audit channel');
+    expect(sections(panel)[0]?.content).toContain('not set');
+    expect(sections(panel)[1]?.content).toContain('AI review');
+    expect(sections(panel)[2]?.content).toContain('AI context');
+    expect(sections(panel)[3]?.content).toContain('Media scan');
+    expect(sections(panel)[4]?.content).toContain('Mass report');
+    const off = aiReviewBlocks(
       { ...SETTINGS, aiReviewEnabled: false, aiMediaScan: false, massReportThreshold: 0 },
       { invokerId: INV },
     );
-    expect(sections(off)[7]?.content).toContain('off');
-    expect(sections(off)[9]?.content).toContain('off');
-    expect(sections(off)[10]?.content).toContain('off');
+    expect(sections(off)[1]?.content).toContain('off');
+    expect(sections(off)[3]?.content).toContain('off');
+    expect(sections(off)[4]?.content).toContain('off');
   });
 
   test('the review channel row shows the channel it is set to, or that none is', () => {

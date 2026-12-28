@@ -131,7 +131,42 @@ export function wordguardBlocks(
         emojiName: settings.warnMember ? 'nyla_toggle_on' : 'nyla_toggle_off',
       }),
     },
-    // ── AUDIT & WEBHOOK (2026-12-29) — its own row, separate from the violation log webhook ──
+    // ── AI REVIEW & AUDIT (2026-12-29) — ONE row that opens its own panel ──
+    //
+    // The panel used to carry all eleven rows. Eleven sections is 33 components before the frame
+    // (banner, band, separators, footer) — past Discord's 40-component ceiling, so /wordguard failed
+    // with MODULE_ERROR. The AI and audit settings live on their own surface now.
+    {
+      kind: 'section',
+      content: `**AI review & audit** · ${
+        settings.aiReviewEnabled ? 'on' : 'off'
+      }  ·  media scan ${settings.aiMediaScan ? 'on' : 'off'}  ·  mass report ${
+        settings.massReportThreshold === 0 ? 'off' : settings.massReportThreshold
+      }`,
+      accessory: button({ customId: `nyla:aiopen:${inv}:`, style: 2, emojiName: 'nyla_ai' }),
+    },
+  ];
+}
+
+/**
+ * The AI review & audit panel — its own surface (2026-12-29).
+ *
+ * Opened from the `AI review & audit` row of `/wordguard`. Kept apart because the main panel with
+ * eleven rows is past Discord's 40-component ceiling; this one is six.
+ */
+export function aiReviewBlocks(
+  settings: {
+    readonly auditChannelId: string | null;
+    readonly aiReviewEnabled: boolean;
+    readonly aiContextMessages: number;
+    readonly aiMediaScan: boolean;
+    readonly massReportThreshold: number;
+  },
+  ctx: RenderCtx,
+): RenderBlock[] {
+  const inv = ctx.invokerId;
+  return [
+    { kind: 'text', content: '**AI review & audit**' },
     {
       kind: 'section',
       content: `**Audit channel** · ${
@@ -139,7 +174,6 @@ export function wordguardBlocks(
       }`,
       accessory: button({ customId: `nyla:auditopen:${inv}:`, style: 2, emojiName: 'nyla_audit' }),
     },
-    // ── AI REVIEWS (2026-12-29) — the report card's AI reading, its context depth and media scan ──
     {
       kind: 'section',
       content: settings.aiReviewEnabled ? '**AI review** · on' : '**AI review** · off',
@@ -174,6 +208,11 @@ export function wordguardBlocks(
               settings.massReportThreshold === 1 ? '' : 's'
             } deletes`,
       accessory: button({ customId: `nyla:massopen:${inv}:`, style: 2, emojiName: 'nyla_mass' }),
+    },
+    {
+      kind: 'section',
+      content: '**Back to Wordguard**',
+      accessory: button({ customId: `nyla:back:${inv}:`, style: 2, emojiName: 'nyla_prev' }),
     },
   ];
 }

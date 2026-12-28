@@ -1,6 +1,6 @@
 {
   "name": "nyla",
-  "version": "3.9.0",
+  "version": "3.9.1",
   "description": "Graduated moderation: heat accrues per violation, decays hourly, and quarantines at a threshold.",
   "tier": "marketplace",
   "devUsername": "master-ronix",
@@ -123,7 +123,9 @@
     "nyla:massopen:",
     "nyla:masssave:",
     "nyla:rreason:",
-    "nyla:rsave:"
+    "nyla:rsave:",
+    "nyla:aiopen:",
+    "nyla:back:"
   ],
   "migrations": [
     "001_nyla_heat",

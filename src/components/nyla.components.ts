@@ -17,7 +17,15 @@
  * typo is refused: the answer is the panel, unchanged, with one line saying what was wrong.
  */
 import { textInputModal, type ModalPayload } from '@quixotic_mnemonics/swastik';
-import { readDeletePayload, tierBlocks, tierByCode, tierOf, wordguardBlocks, type RenderBlock } from '../wordguard/blocks.js';
+import {
+  aiReviewBlocks,
+  readDeletePayload,
+  tierBlocks,
+  tierByCode,
+  tierOf,
+  wordguardBlocks,
+  type RenderBlock,
+} from '../wordguard/blocks.js';
 import { parseChannelId, parseInteger, parseRoleId, parseWebhookUrl, parseWord } from '../wordguard/inputs.js';
 import { configSurface, heatStore, serviceFor, settingsFor } from '../lib/runtime.js';
 import { auditCard } from '../services/moderation.js';
@@ -88,6 +96,13 @@ async function writePatch(guildId: string, patch: Record<string, unknown>): Prom
 /** The wordguard panel, with one line of answer above it when a control was refused. */
 async function wordguard(guildId: string, invokerId: string, error?: string): Promise<unknown> {
   const panel = wordguardBlocks(await settingsOf(guildId), { invokerId });
+  const lead: RenderBlock[] = error === undefined ? [] : [{ kind: 'text', content: `**${error}**` }];
+  return blocks([...lead, ...panel]);
+}
+
+/** The AI review & audit panel, with the same leading answer when a control was refused. */
+async function aiPanel(guildId: string, invokerId: string, error?: string): Promise<unknown> {
+  const panel = aiReviewBlocks(await settingsOf(guildId), { invokerId });
   const lead: RenderBlock[] = error === undefined ? [] : [{ kind: 'text', content: `**${error}**` }];
   return blocks([...lead, ...panel]);
 }
@@ -382,12 +397,12 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       if (guildId === '') return notice('NYLA works in a guild only.');
       const current = await settingsOf(guildId);
       const failure = await writePatch(guildId, { aiReviewEnabled: !current.aiReviewEnabled });
-      if (failure !== null) return await wordguard(guildId, invoker, failure);
+      if (failure !== null) return await aiPanel(guildId, invoker, failure);
       await audit(guildId, 'NYLA · AI review', [
         `**AI review** · ${!current.aiReviewEnabled ? 'on' : 'off'}`,
         `-# by <@${invoker}>`,
       ]);
-      return await wordguard(guildId, invoker);
+      return await aiPanel(guildId, invoker);
     },
   },
 
@@ -403,12 +418,12 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       if (guildId === '') return notice('NYLA works in a guild only.');
       const current = await settingsOf(guildId);
       const failure = await writePatch(guildId, { aiMediaScan: !current.aiMediaScan });
-      if (failure !== null) return await wordguard(guildId, invoker, failure);
+      if (failure !== null) return await aiPanel(guildId, invoker, failure);
       await audit(guildId, 'NYLA · media scan', [
         `**Media scan** · ${!current.aiMediaScan ? 'on' : 'off'}`,
         `-# by <@${invoker}>`,
       ]);
-      return await wordguard(guildId, invoker);
+      return await aiPanel(guildId, invoker);
     },
   },
 
@@ -424,15 +439,15 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       if (guildId === '') return notice('NYLA works in a guild only.');
       const value = parseInteger(inv.fields?.['depth'], 1, 25);
       if (value === null) {
-        return await wordguard(guildId, invoker, 'The AI context is a whole number of messages, 1 to 25.');
+        return await aiPanel(guildId, invoker, 'The AI context is a whole number of messages, 1 to 25.');
       }
       const failure = await writePatch(guildId, { aiContextMessages: value });
-      if (failure !== null) return await wordguard(guildId, invoker, failure);
+      if (failure !== null) return await aiPanel(guildId, invoker, failure);
       await audit(guildId, 'NYLA · AI context', [
         `**Messages each** · ${value}`,
         `-# by <@${invoker}>`,
       ]);
-      return await wordguard(guildId, invoker);
+      return await aiPanel(guildId, invoker);
     },
   },
   {
@@ -463,15 +478,15 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       if (guildId === '') return notice('NYLA works in a guild only.');
       const value = parseInteger(inv.fields?.['reports'], 0, 25);
       if (value === null) {
-        return await wordguard(guildId, invoker, 'The mass report threshold is a whole number, 0 to 25.');
+        return await aiPanel(guildId, invoker, 'The mass report threshold is a whole number, 0 to 25.');
       }
       const failure = await writePatch(guildId, { massReportThreshold: value });
-      if (failure !== null) return await wordguard(guildId, invoker, failure);
+      if (failure !== null) return await aiPanel(guildId, invoker, failure);
       await audit(guildId, 'NYLA · mass report', [
         value === 0 ? '**Mass report** · off' : `**Reports that delete** · ${value}`,
         `-# by <@${invoker}>`,
       ]);
-      return await wordguard(guildId, invoker);
+      return await aiPanel(guildId, invoker);
     },
   },
   {
@@ -502,15 +517,15 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       if (guildId === '') return notice('NYLA works in a guild only.');
       const channelId = parseChannelId(inv.fields?.['channel']);
       if (channelId === null) {
-        return await wordguard(guildId, invoker, 'That is not a channel id.');
+        return await aiPanel(guildId, invoker, 'That is not a channel id.');
       }
       const failure = await writePatch(guildId, { auditChannelId: channelId });
-      if (failure !== null) return await wordguard(guildId, invoker, failure);
+      if (failure !== null) return await aiPanel(guildId, invoker, failure);
       await audit(guildId, 'NYLA · audit channel', [
         `**Channel** · <#${channelId}>`,
         `-# by <@${invoker}>`,
       ]);
-      return await wordguard(guildId, invoker);
+      return await aiPanel(guildId, invoker);
     },
   },
   {
@@ -656,6 +671,32 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
     permissions: ADMIN,
     deniedReason: DENIED,
     build: async (inv) => channelSelectModal(`nyla:revsave:${invokerOf(inv)}:`),
+  },
+
+  // ── the AI review & audit panel (2026-12-29) ──────────────────────────────
+  {
+    customIdPrefix: 'nyla:aiopen:',
+    ack: 'update',
+    permissions: ADMIN,
+    deniedReason: DENIED,
+    build: async (inv) => {
+      const guildId = inv.guildId ?? '';
+      const invoker = invokerOf(inv);
+      if (guildId === '') return notice('NYLA works in a guild only.');
+      return await aiPanel(guildId, invoker);
+    },
+  },
+  {
+    customIdPrefix: 'nyla:back:',
+    ack: 'update',
+    permissions: ADMIN,
+    deniedReason: DENIED,
+    build: async (inv) => {
+      const guildId = inv.guildId ?? '';
+      const invoker = invokerOf(inv);
+      if (guildId === '') return notice('NYLA works in a guild only.');
+      return await wordguard(guildId, invoker);
+    },
   },
 
   // ── the report reason (2026-12-29) ────────────────────────────────────────
