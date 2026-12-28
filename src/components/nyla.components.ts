@@ -23,7 +23,7 @@ import { configSurface, heatStore, serviceFor, settingsFor } from '../lib/runtim
 import { auditCard } from '../services/moderation.js';
 import {
   addRole,
-  deleteMessageById,
+  deleteMessageOutcome,
   framed,
   memberOf,
   sendDirect,
@@ -562,7 +562,8 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
         // Punish: the ban weight (a moderator-confirmed violation at the heaviest tier), the message
         // deleted where it still exists, and the quarantine role applied when the band now says mute.
         const recorded = await service.record(guildId, targetId, ['banword']);
-        const deleted = await deleteMessageById(guild, channelId, messageId);
+        const outcome = await deleteMessageOutcome(guild, channelId, messageId);
+        const deleted = outcome === 'deleted';
         let quarantined = false;
         if (recorded.decision === 'mute' && settings.muteRoleId !== null) {
           const member = memberOf(guild, targetId);
@@ -571,12 +572,18 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
         await audit(guildId, 'NYLA · report punished', [
           `**Author** · <@${targetId}>`,
           `**Heat** · ${recorded.standing.heat}  ·  violations ${recorded.standing.violations}`,
-          `**Actions** · ${[deleted ? 'message deleted' : 'message kept', ...(quarantined ? ['quarantined'] : [])].join('  ·  ')}`,
+          `**Actions** · ${[outcome === 'deleted' ? 'message deleted' : outcome === 'gone' ? 'message already gone' : 'message not deleted', ...(quarantined ? ['quarantined'] : [])].join('  ·  ')}`,
           `-# by <@${presser}>`,
         ]);
         return closed('Report · punished', [
           `-# Heat **${recorded.standing.heat}** · violations ${recorded.standing.violations}`,
-          `-# ${deleted ? 'The message was deleted.' : 'The message was already gone.'}`,
+          `-# ${
+            outcome === 'deleted'
+              ? 'The message was deleted.'
+              : outcome === 'gone'
+                ? 'The message was already gone.'
+                : 'The message could not be deleted — check NYLA’s permissions in that channel.'
+          }`,
           ...(quarantined
             ? [`-# Quarantine role <@&${settings.muteRoleId}> applied.`]
             : recorded.decision === 'mute'

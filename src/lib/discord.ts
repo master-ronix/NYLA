@@ -115,21 +115,41 @@ export function memberOf(guild: GuildLike | undefined, memberId: string): Member
 }
 
 /** Delete a message by id in a channel the guild still holds. */
+/** What became of a delete: it happened, the message was already gone, or the delete failed. */
+export type DeleteOutcome = 'deleted' | 'gone' | 'failed';
+
+/**
+ * Delete one message and say WHICH happened (2026-12-29).
+ *
+ * The boolean this replaced could not tell "already gone" from "kept": the audit line said
+ * `message kept` beside a card that said "The message was already gone." Discord answers a fetch of a
+ * missing message with error 10008 (Unknown Message) — that is `gone`; anything else is `failed`.
+ */
+export async function deleteMessageOutcome(
+  guild: GuildLike | undefined,
+  channelId: string,
+  messageId: string,
+): Promise<DeleteOutcome> {
+  const channel = channelOf(guild, channelId);
+  if (channel?.messages?.fetch === undefined) return 'failed';
+  try {
+    const message = await channel.messages.fetch(messageId);
+    if (message === undefined || message === null) return 'gone';
+    if (typeof message.delete !== 'function') return 'failed';
+    await message.delete();
+    return 'deleted';
+  } catch (err) {
+    const code = (err as { code?: unknown } | null)?.code;
+    return code === 10008 ? 'gone' : 'failed';
+  }
+}
+
 export async function deleteMessageById(
   guild: GuildLike | undefined,
   channelId: string,
   messageId: string,
 ): Promise<boolean> {
-  const channel = channelOf(guild, channelId);
-  if (channel?.messages?.fetch === undefined) return false;
-  try {
-    const message = await channel.messages.fetch(messageId);
-    if (message === undefined || typeof message.delete !== 'function') return false;
-    await message.delete();
-    return true;
-  } catch {
-    return false;
-  }
+  return (await deleteMessageOutcome(guild, channelId, messageId)) === 'deleted';
 }
 
 /** A Components V2 notice — the only shape a module may put on the wire (ADR-001, the embed ban). */
