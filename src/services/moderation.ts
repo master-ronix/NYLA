@@ -117,14 +117,16 @@ export async function auditCard(
   guild?: unknown,
 ): Promise<void> {
   const payload = framed('Nyla', [`**${title}**`, ...lines], ACCENT_AUDIT);
-  const channel =
-    guild === undefined ? undefined : channelOf(guild as GuildLike, settings.auditChannelId);
-  if (channel !== undefined) {
-    await sendDirect(channel, payload);
+  // THE WEBHOOK FIRST (2026-12-29, the owner's rule): the change-log and the moderation log are the
+  // webhook's job; the audit channel is the fallback when no webhook is set. The review card is the
+  // one thing that belongs to the review channel.
+  if (settings.logWebhookUrl !== null) {
+    await postWebhook(settings.logWebhookUrl, payload);
     return;
   }
-  if (settings.logWebhookUrl === null) return;
-  await postWebhook(settings.logWebhookUrl, payload);
+  const channel =
+    guild === undefined ? undefined : channelOf(guild as GuildLike, settings.auditChannelId);
+  if (channel !== undefined) await sendDirect(channel, payload);
 }
 
 /** What a violation card says — the original bot's fields, in the framework's own components. */
@@ -178,18 +180,15 @@ export async function logViolation(
   );
 
   const payload = framed('Nyla', lines, ACCENT_VIOLATION);
-  // THE CONFIGURED CHANNEL FIRST (2026-12-29): the violation log channel when set, then the AUDIT
-  // channel — a guild that configured a channel means it, and the webhook is the fallback, not the
-  // default. This was going to the webhook whenever `logChannelId` was unset (it has no control of
-  // its own), which is what put the violation cards in the webhook's channel.
-  const channel =
-    channelOf(guild, settings.logChannelId) ?? channelOf(guild, settings.auditChannelId);
-  if (channel !== undefined) {
-    await sendDirect(channel, payload);
+  // THE WEBHOOK FIRST (2026-12-29, the owner's rule): the moderation log is the webhook's job; the
+  // log channel, then the audit channel, are the fallback when no webhook is set.
+  if (settings.logWebhookUrl !== null) {
+    await postWebhook(settings.logWebhookUrl, payload);
     return;
   }
-  if (settings.logWebhookUrl === null) return;
-  await postWebhook(settings.logWebhookUrl, payload);
+  const channel =
+    channelOf(guild, settings.logChannelId) ?? channelOf(guild, settings.auditChannelId);
+  if (channel !== undefined) await sendDirect(channel, payload);
 }
 
 async function applyMuteDecision(

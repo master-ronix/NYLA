@@ -202,15 +202,15 @@ Two things a webhook needs that are easy to miss, and both are load-bearing:
 | Key | Default | Meaning |
 |---|---|---|
 | `muteRoleId` | `null` | the quarantine role a member is given; `null` means nobody is quarantined |
-| `logChannelId` | `null` | channel NYLA logs a violation to |
-| `logWebhookUrl` | `null` | webhook NYLA posts a violation to (used when no channel is set) |
+| `logChannelId` | `null` | channel NYLA logs a violation to — the fallback when no webhook is set |
+| `logWebhookUrl` | `null` | webhook NYLA posts the change-log and the moderation log to — first choice; the channels are the fallback |
 | `muteThreshold` / `unmuteThreshold` | `50` / `10` | the hysteresis band |
 | `softHeat` `badHeat` `banHeat` `regexHeat` `nicknameHeat` | `5 10 20 15 2` | what one violation is worth |
 | `decayPerHour` | `5` | heat lost per hour, applied on read |
 | `deleteOnBadWord` `deleteOnBanWord` `deleteOnRegex` | `true` | which tiers delete the message |
 | `warnMember` | `true` | whether the member is told |
 | `reviewChannelId` | `null` | where `/Report` forwards a reported message, with Punish / Warn / Ignore |
-| `auditChannelId` | `null` | where the audit trail (a moderator's action, a setting change) goes; the log webhook when unset |
+| `auditChannelId` | `null` | fallback channel for the change-log when no webhook is set |
 | `aiReviewEnabled` | `true` | the report card's reading; off means no model is called |
 | `aiContextMessages` | `10` | messages per member in the context transcript (1-25) |
 | `aiMediaScan` | `true` | scan the MEANING of media, not just its text |
