@@ -136,6 +136,8 @@ async function requestText(
     bodyBase64?: string;
     /** `base64` returns the response bytes as base64 instead of text (2026-12-29). */
     responseEncoding?: 'base64';
+    /** This call's own ceiling (2026-12-29) — the port's default is 10 s and a summary needs 20. */
+    timeoutMs?: number;
   },
 ): Promise<{ status: number; text: string } | undefined> {
   const port = httpPort();
@@ -148,6 +150,7 @@ async function requestText(
         ...(init.body === undefined ? {} : { body: init.body }),
         ...(init.bodyBase64 === undefined ? {} : { bodyBase64: init.bodyBase64 }),
         ...(init.responseEncoding === undefined ? {} : { responseEncoding: init.responseEncoding }),
+        ...(init.timeoutMs === undefined ? {} : { timeoutMs: init.timeoutMs }),
       })) as { status?: unknown; body?: unknown } | undefined;
       const status = typeof result?.status === 'number' ? result.status : 0;
       const text = typeof result?.body === 'string' ? result.body : '';
@@ -258,6 +261,9 @@ export async function chat(
       const response = await requestText(`${SARVAM_BASE}/v2/chat/completions`, {
         method: 'POST',
         headers: { 'api-subscription-key': key, 'content-type': 'application/json' },
+        // The port's own ceiling is 10 s; this call's is `timeoutMs`, so the port must allow it
+        // (2026-12-29 — a 20 s summary was aborted by the port at 10 s).
+        timeoutMs: timeoutMs + 2_000,
         body: JSON.stringify({
           model,
           messages: [
@@ -632,6 +638,7 @@ export async function transcribeAudio(
           'content-type': `multipart/form-data; boundary=${boundary}`,
         },
         bodyBase64,
+        timeoutMs: CALL_TIMEOUT_MS * 3,
       });
       if (response === undefined || response.status < 200 || response.status >= 300) {
         logInfo(`nyla-voice-transcribe-failed status=${response?.status ?? 0}`);
