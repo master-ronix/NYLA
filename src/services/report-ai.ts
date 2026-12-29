@@ -13,6 +13,7 @@
  * card carries what it has.
  */
 import { assessMedia, readImage, summariseReport, transcribeAudio, type AiSummary } from '../lib/sarvam.js';
+import { logInfo } from '../lib/runtime.js';
 import { scanText, type WordLists } from './violation-scan.js';
 
 /** How many of each member's earlier messages go to the model. */
@@ -229,6 +230,9 @@ export async function readReportAi(
   if (transcript !== '') {
     if (vision !== undefined) transcript += `\nREPORTED IMAGE TEXT: ${clip(vision, 400)}`;
     if (voice !== undefined) transcript += `\nREPORTED VOICE TRANSCRIPT: ${clip(voice, 400)}`;
+  }
+  if (transcript === '') {
+    logInfo('nyla-context-skipped reason=empty-transcript');
   }
   const context = transcript === '' ? undefined : await summariseReport(transcript);
 

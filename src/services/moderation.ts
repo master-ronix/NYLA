@@ -178,7 +178,12 @@ export async function logViolation(
   );
 
   const payload = framed('Nyla', lines, ACCENT_VIOLATION);
-  const channel = channelOf(guild, settings.logChannelId);
+  // THE CONFIGURED CHANNEL FIRST (2026-12-29): the violation log channel when set, then the AUDIT
+  // channel — a guild that configured a channel means it, and the webhook is the fallback, not the
+  // default. This was going to the webhook whenever `logChannelId` was unset (it has no control of
+  // its own), which is what put the violation cards in the webhook's channel.
+  const channel =
+    channelOf(guild, settings.logChannelId) ?? channelOf(guild, settings.auditChannelId);
   if (channel !== undefined) {
     await sendDirect(channel, payload);
     return;

@@ -239,6 +239,11 @@ export async function chat(
     })(),
     timeoutMs,
   );
+  if (reply === undefined) {
+    // A call that answered nothing is invisible otherwise: this is the line that says the model was
+    // asked and no text came back inside the ceiling (2026-12-29).
+    logInfo(`nyla-sarvam-no-reply model=${model} timeoutMs=${timeoutMs}`);
+  }
   return reply;
 }
 
@@ -327,8 +332,11 @@ export async function summariseReport(transcript: string): Promise<AiSummary | u
       'the reported message breaks a rule.',
     transcript.slice(0, 6000),
     // 500 WAS TOO FEW (2026-12-29): sarvam-105b spent the budget on its own reasoning and returned
-    // finish=length with no text at all — the card carried no AI context.
+    // finish=length with no text at all — the card carried no context.
     2000,
+    // And a reasoning answer at 2000 tokens can outlast the 8 s ceiling every call shared: the
+    // summary is the slowest call NYLA makes, so it gets its own (2026-12-29).
+    20_000,
   );
   if (raw === undefined) return undefined;
   const json = readJson(raw);
