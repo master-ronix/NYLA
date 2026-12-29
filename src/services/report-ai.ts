@@ -129,8 +129,6 @@ export async function surroundingTranscript(
       ? []
       : history.filter((m) => m.author?.id === repliedAuthorId).slice(-depth);
 
-  const who = (entry: ReportAiMessage): string =>
-    authorId !== '' && entry.author?.id === authorId ? 'REPORTED MEMBER' : 'REPLIED-TO MEMBER';
   const line = (entry: ReportAiMessage): string => {
     const text = clip(entry.content ?? '', 240);
     const media = mediaNote(entry);
@@ -138,22 +136,44 @@ export async function surroundingTranscript(
     return `${text}${media === '' ? '' : ` ${media}`}`;
   };
 
-  const lines: string[] = [];
+  // ONE HEADING PER MEMBER, THEN A BULLET PER MESSAGE (2026-12-29).
+  //
+  // The earlier format was one `REPORTED MEMBER: <text>` line per message, and the summary read
+  // "REPORTED MEMBER: Edit" as a member called Edit — it reported "the other listed members appear
+  // to be part of the same test activity" about ONE person's three messages. A heading names the
+  // member once and the bullets are that member's own words, so there is nothing to misread.
+  const block = (heading: string, entries: readonly ReportAiMessage[]): string[] => {
+    const bodies = entries.map(line).filter((body) => body !== '');
+    if (bodies.length === 0) return [];
+    return [`${heading}, oldest first:`, ...bodies.map((body) => `- ${body}`)];
+  };
   const seen = new Set<string>();
-  for (const entry of [...replied, ...own].sort(byId)) {
-    if (entry.id !== undefined) {
-      if (seen.has(entry.id)) continue;
+  const unique = (entries: readonly ReportAiMessage[]): ReportAiMessage[] =>
+    entries.filter((entry) => {
+      if (entry.id === undefined) return true;
+      if (seen.has(entry.id)) return false;
       seen.add(entry.id);
-    }
-    const body = line(entry);
-    if (body !== '') lines.push(`${who(entry)}: ${body}`);
+      return true;
+    });
+
+  const lines: string[] = [];
+  lines.push(
+    ...block(`EARLIER MESSAGES BY THE REPORTED MEMBER (user ${authorId})`, unique(own).sort(byId)),
+  );
+  if (repliedAuthorId !== undefined && repliedAuthorId !== authorId) {
+    lines.push(
+      ...block(
+        `EARLIER MESSAGES BY THE MEMBER THEY REPLIED TO (user ${repliedAuthorId})`,
+        unique(replied).sort(byId),
+      ),
+    );
   }
   const contextLines = lines.length;
 
   const quoted = clip(message.referencedMessage?.content ?? '', 240);
   if (quoted !== '') lines.push(`REPLIED-TO MESSAGE: ${quoted}`);
   const reported = line(message);
-  if (reported !== '') lines.push(`REPORTED MESSAGE: ${reported}`);
+  if (reported !== '') lines.push(`REPORTED MESSAGE (the one reported): ${reported}`);
   const trimmedReason = reason?.trim() ?? '';
   if (trimmedReason !== '') lines.push(`REPORTER'S REASON: ${clip(trimmedReason, 400)}`);
 

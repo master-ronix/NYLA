@@ -54,16 +54,19 @@ describe('the context transcript', () => {
   test('carries the reported member’s previous ten messages and the reported message last', async () => {
     const transcript = await surroundingTranscript(reported());
     const lines = transcript.split('\n');
-    expect(lines[lines.length - 1]).toBe('REPORTED MESSAGE: the reported message');
-    const own = lines.filter((line) => line.startsWith('REPORTED MEMBER:'));
+    expect(lines[lines.length - 1]).toBe(
+      'REPORTED MESSAGE (the one reported): the reported message',
+    );
+    expect(lines[0]).toContain('EARLIER MESSAGES BY THE REPORTED MEMBER');
+    const own = lines.filter((line) => line.startsWith('- '));
     expect(own).toHaveLength(10);
-    expect(own[own.length - 1]).toBe('REPORTED MEMBER: message 28');
+    expect(own[own.length - 1]).toBe('- message 28');
   });
 
   test('another member’s messages are left out — only the violator’s context is read', async () => {
     const transcript = await surroundingTranscript(reported());
     expect(transcript).not.toContain('OTHER MEMBER');
-    expect(transcript.split('\n').filter((line) => line.startsWith('REPLIED-TO'))).toHaveLength(0);
+    expect(transcript).not.toContain('REPLIED-TO');
   });
 
   test('a reply brings the replied-to message and that member’s previous messages in', async () => {
@@ -73,7 +76,8 @@ describe('the context transcript', () => {
       }),
     );
     expect(transcript).toContain('REPLIED-TO MESSAGE: the earlier message');
-    expect(transcript).toContain('REPLIED-TO MEMBER: message 29');
+    expect(transcript).toContain('EARLIER MESSAGES BY THE MEMBER THEY REPLIED TO');
+    expect(transcript).toContain('- message 29');
   });
 
   test('the reporter’s reason and the media note ride the same transcript', async () => {
@@ -213,14 +217,15 @@ describe('robust context and the media meaning', () => {
       },
     });
     expect(transcript).not.toContain('hey');
-    expect(transcript).toContain('REPORTED MEMBER: hi');
-    expect(transcript).toContain('REPLIED-TO MEMBER: what');
+    expect(transcript).toContain('- hi');
+    expect(transcript).toContain('EARLIER MESSAGES BY THE MEMBER THEY REPLIED TO');
+    expect(transcript).toContain('- what');
     expect(transcript).toContain('REPLIED-TO MESSAGE: what');
   });
 
   test('the transcript depth follows the setting', async () => {
     const transcript = await surroundingTranscript(reported(), 2);
-    const context = transcript.split('\n').filter((line) => !line.startsWith('REPORTED MESSAGE:'));
+    const context = transcript.split('\n').filter((line) => line.startsWith('- '));
     expect(context).toHaveLength(2);
   });
 

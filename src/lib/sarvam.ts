@@ -325,7 +325,9 @@ export async function summariseReport(transcript: string): Promise<AiSummary | u
   if (transcript.trim() === '') return undefined;
   const raw = await chat(
     SUMMARY_MODEL,
-    'You are reading the messages around a reported Discord message. Say what happened in two or ' +
+    'You are reading the messages around a reported Discord message. The transcript names each ' +
+      'member once and lists that member\'s own messages under the heading — every line under one ' +
+      'heading is the same person, never a member called by its text. Say what happened in two or ' +
       'three short sentences, who said what to whom, and whether the reported message reads as a ' +
       'real violation or as banter. Reply with JSON only: ' +
       '{"summary":"<2-3 sentences>","confidence":<0 to 1>}. Confidence is how sure you are that ' +
