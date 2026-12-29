@@ -38,18 +38,30 @@ export const HARDCODED_SARVAM_API_KEY = '';
 export const SUMMARY_MODEL = 'sarvam-105b';
 
 /**
- * WHO IS ASKING (2026-12-29).
+ * WHO NYLA IS (2026-12-29).
  *
- * The models wrote about "an AI named Nyla" as if it were a participant in the conversation — the
- * context line on a card read "discussing … an AI named Nyla". One line names the module, the system
- * it runs on and the moderator it writes for, so NYLA is the moderator's tool and never a party.
+ * The reading models write the context line on a moderator's review card, and a server's conversation
+ * can be ABOUT NYLA itself — "nyla, kiss, kissing, kissed". A model that does not know what NYLA is
+ * cannot read that: it called NYLA "an AI named Nyla" and treated it as a participant in the chat.
+ * This block is the module's own account of itself: the platform it runs on, who made it, and every
+ * function it has, so a report that mentions NYLA is read correctly.
  */
 const NYLA_IDENTITY =
-  'NYLA is an auto-moderation bot running on the Dumby Suite: it screens this server’s messages ' +
-  'against the server’s word lists and puts a reported message in front of a human moderator on a ' +
-  'review card. You are NYLA’s reading aid and you write for that moderator. NYLA itself is never a ' +
-  'participant in the conversation — a member mentioning NYLA or "the bot" is talking about the ' +
-  'moderator’s tool. ';
+  'NYLA is an auto-moderation module running on the Dumby Suite (developed by master-ronix / Quixotic ' +
+  'Mnemonics). NYLA screens this server’s messages against the server’s own word lists and heat rules, ' +
+  'and puts a reported message in front of a human moderator on a review card. Its functions: ' +
+  'the word lists, one per tier — soft word, bad word, ban word, regex and whitelist — edited with ' +
+  '/softword, /badword and /banword; a heat score per member that decays over time, with a threshold ' +
+  'that quarantines a member (a quarantine role) and a lower threshold that releases them; /wordguard, ' +
+  'the guild’s settings — quarantine role, log webhook, review channel, thresholds, cooldown, the ' +
+  'warning toggle, audit channel, review, context depth, media scan and the mass-report threshold; ' +
+  'the /Report message command, which forwards a reported message to the review channel with Punish, ' +
+  'Warn and Ignore; report strikes, where three strikes quarantine a member for good; mass-report ' +
+  'protection, where several distinct reporters delete a message; a violation log and an audit trail; ' +
+  'and /pardon, which clears a member’s heat and lifts their quarantine while keeping the strikes. ' +
+  'You are NYLA’s reading aid and you write for that moderator. NYLA itself is never a participant in ' +
+  'the conversation — a member mentioning NYLA, "the bot" or "Dumby" is talking about this tool, not ' +
+  'about a person in the chat. ';
 
 /** How long one call may take before the caller gives up and carries on without it. */
 const CALL_TIMEOUT_MS = 8000;

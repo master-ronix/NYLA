@@ -119,6 +119,18 @@ Four Sarvam models, every one optional: with no key, nothing is called and NYLA 
 | `sarvam-vision-v1` | a reported image | the text inside it (a document parse) |
 | `saaras:v4` | a reported voice note | an English transcript, run through the word lists |
 
+### The Sarvam products, every one
+
+| Sarvam product | Model id | Endpoint | What NYLA asks it |
+|---|---|---|---|
+| Sarvam-105b (chat) | `sarvam-105b` | `POST https://api.sarvam.ai/v2/chat/completions` | the report context summary and the meaning of an image or a voice note |
+| Gemma 4 (chat) | `gemma4` | `POST https://api.sarvam.ai/v2/chat/completions` | renders a message into English so the word lists apply |
+| Sarvam Vision (Document AI) | `sarvam-vision-v1` | `POST /doc-ai/v1/job/parse`, then `GET /doc-ai/v1/job/<id>/status` and `/results` | the text inside a reported image |
+| Saaras (speech-to-text) | `saaras:v4` | `POST https://api.sarvam.ai/speech-to-text` | an English transcript of a reported voice note |
+
+One key — `MODULE_SECRET_NYLA_SARVAM_API_KEY` — one host — `api.sarvam.ai` — and every call optional: with
+no key, nothing is called and NYLA behaves exactly as it did.
+
 **Media (3.12.0).** A reported message's attachments come from the channel history, so the card reads an
 image's text and a voice note's transcript again. The voice note is downloaded as base64 through the core's
 `guild.attachment(url)` (2026-12-29 — a Discord CDN host only, so `cdn.discordapp.com` need not be on

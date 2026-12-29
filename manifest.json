@@ -1,6 +1,6 @@
 {
   "name": "nyla",
-  "version": "3.13.0",
+  "version": "3.14.0",
   "description": "Graduated moderation: heat accrues per violation, decays hourly, and quarantines at a threshold.",
   "tier": "marketplace",
   "devUsername": "master-ronix",
@@ -37,7 +37,8 @@
       "nyla_warn": "assets/emoji/nyla_warn.png",
       "nyla_ignore": "assets/emoji/nyla_ignore.png",
       "nyla_reason": "assets/emoji/nyla_reason.png"
-    }
+    },
+    "banner": "assets/banner.png"
   },
   "marketplaceCategory": "security",
   "intents": [
