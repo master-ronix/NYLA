@@ -300,6 +300,30 @@ describe('a message in another language', () => {
     expect(result.hits.map((hit) => hit.word)).toEqual(['bad']);
   });
 
+  test('a Devanagari message is rendered and hits the list through the translation', async () => {
+    withKey();
+    globalThis.fetch = (async (url: string) => {
+      if (String(url).includes('/v2/chat/completions')) {
+        return {
+          ok: true,
+          json: async () => ({
+            choices: [{ message: { content: '{"language":"Hindi","english":"betting gambling"}' } }],
+          }),
+        };
+      }
+      return { ok: false, status: 404 };
+    }) as unknown as typeof fetch;
+
+    const { env, spy } = envWith();
+    env.lists.badword.push('gamble');
+    const guild = fakeGuild(GUILD, spy);
+    const member = fakeMember(USER, 'Someone', spy);
+    const result = await moderateMessage(fakeMessage('सट्टा जुआ', member, guild, spy), env);
+    // the English scan sees no Latin token at all; the rendering supplies the word
+    expect(result.hits.map((hit) => hit.word)).toEqual(['gamble']);
+    expect(result.heat).toBeGreaterThan(0);
+  });
+
   test('the English scan runs first and costs no call when it hits', async () => {
     withKey();
     let called = 0;

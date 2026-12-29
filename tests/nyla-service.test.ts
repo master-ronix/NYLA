@@ -23,7 +23,13 @@ class MemoryStore implements HeatStore {
   async reset(guildId: string, userId: string): Promise<void> {
     const row = this.rows.get(this.key(guildId, userId));
     if (row === undefined) return;
-    this.rows.set(this.key(guildId, userId), { ...row, heat: 0, violations: 0, muted: false });
+    this.rows.set(this.key(guildId, userId), {
+      ...row,
+      heat: 0,
+      violations: 0,
+      muted: false,
+      permanent: false,
+    });
   }
 
   async words(guildId: string): Promise<WordLists> {
@@ -148,7 +154,14 @@ describe('decay on read', () => {
     const clock = { now: T0 };
     const { service } = serviceAt(clock);
     const settled = await service.settle(G, U);
-    expect(settled.standing).toEqual({ heat: 0, violations: 0, muted: false, lastViolationMs: null });
+    expect(settled.standing).toEqual({
+      heat: 0,
+      violations: 0,
+      muted: false,
+      lastViolationMs: null,
+      strikes: 0,
+      permanent: false,
+    });
     expect(settled.decision).toBe('hold');
   });
 });
@@ -196,5 +209,38 @@ describe('word lists', () => {
     const clock = { now: T0 };
     const { service } = serviceAt(clock);
     expect(await service.toggleWord(G, 'softword', 'x'.repeat(201))).toBe('invalid-word');
+  });
+});
+
+describe('report strikes', () => {
+  test('three strikes quarantine the member for good, and decay never lifts it', async () => {
+    const clock = { now: T0 };
+    const { service } = serviceAt(clock);
+    await service.addStrike(G, U);
+    await service.addStrike(G, U);
+    const third = await service.addStrike(G, U);
+    expect(third.standing.strikes).toBe(3);
+    expect(third.standing.permanent).toBe(true);
+    expect(third.standing.muted).toBe(true);
+    // A month idle: the heat falls to zero, the quarantine stays.
+    clock.now += 30 * 24 * 3_600_000;
+    const settled = await service.settle(G, U);
+    expect(settled.standing.permanent).toBe(true);
+    expect(settled.standing.muted).toBe(true);
+    expect(settled.decision).toBe('hold');
+  });
+
+  test('a pardon clears the heat and the permanent flag but keeps the strikes', async () => {
+    const clock = { now: T0 };
+    const { service } = serviceAt(clock);
+    await service.addStrike(G, U);
+    await service.addStrike(G, U);
+    await service.addStrike(G, U);
+    await service.reset(G, U);
+    const standing = await service.standing(G, U);
+    expect(standing.heat).toBe(0);
+    expect(standing.strikes).toBe(3);
+    expect(standing.permanent).toBe(false);
+    expect(standing.muted).toBe(false);
   });
 });

@@ -41,6 +41,10 @@ export interface HeatRow {
   readonly violations: number;
   readonly muted: boolean;
   readonly updatedAt: number;
+  /** Report strikes (2026-12-29) — three of them quarantine the member for good. */
+  readonly strikes?: number;
+  /** True once the strikes quarantined the member for good: the band never lifts it. */
+  readonly permanent?: boolean;
 }
 
 export const TABLE_HEAT = 'nyla_heat';
@@ -58,6 +62,8 @@ function rowToHeat(row: Record<string, unknown>): HeatRow {
     violations: Number(row['violations'] ?? 0),
     muted: row['muted'] === true || row['muted'] === 1,
     updatedAt: Number(row['updated_at'] ?? 0),
+    strikes: Number(row['strikes'] ?? 0),
+    permanent: row['permanent'] === true || row['permanent'] === 1,
   };
 }
 
@@ -81,7 +87,19 @@ export class HeatRepository {
         violations  INTEGER NOT NULL DEFAULT 0,
         muted       BOOLEAN NOT NULL DEFAULT FALSE,
         updated_at  BIGINT  NOT NULL,
+        strikes     INTEGER NOT NULL DEFAULT 0,
+        permanent   BOOLEAN NOT NULL DEFAULT FALSE,
         PRIMARY KEY (guild_id, user_id)
+      )
+    `);
+    // A deployment that created the table before the strikes existed gets the columns here.
+    await this.db.knex.raw('ALTER TABLE nyla_heat ADD COLUMN IF NOT EXISTS strikes INTEGER NOT NULL DEFAULT 0');
+    await this.db.knex.raw('ALTER TABLE nyla_heat ADD COLUMN IF NOT EXISTS permanent BOOLEAN NOT NULL DEFAULT FALSE');
+    // THE REPORT SERIAL (2026-12-29): one counter per guild, the number the report card carries.
+    await this.db.knex.raw(`
+      CREATE TABLE IF NOT EXISTS nyla_serial (
+        guild_id TEXT    NOT NULL PRIMARY KEY,
+        serial   INTEGER NOT NULL DEFAULT 0
       )
     `);
     await this.db.knex.raw(
@@ -155,6 +173,8 @@ export class HeatRepository {
       violations: row.violations,
       muted: row.muted,
       updated_at: row.updatedAt,
+      strikes: row.strikes ?? 0,
+      permanent: row.permanent === true,
     };
     if (existing === null) {
       await this.db.knex(TABLE_HEAT).insert(payload);
@@ -167,12 +187,34 @@ export class HeatRepository {
     }
   }
 
+  /** Pardon: heat, violations and the quarantine go; the strike records stay (2026-12-29). */
   async reset(guildId: string, userId: string): Promise<void> {
     await this.db
       .knex(TABLE_HEAT)
       .where('guild_id', guildId)
       .andWhere('user_id', userId)
-      .update({ heat: 0, violations: 0, muted: false, updated_at: Date.now() });
+      .update({
+        heat: 0,
+        violations: 0,
+        muted: false,
+        permanent: false,
+        updated_at: Date.now(),
+      });
+  }
+
+  /** The next report serial for the guild (2026-12-29). */
+  async nextReportSerial(guildId: string): Promise<number> {
+    const existing = (await this.db
+      .knex('nyla_serial')
+      .where('guild_id', guildId)
+      .first()) as Record<string, unknown> | undefined;
+    const next = existing === undefined || existing === null ? 1 : Number(existing['serial'] ?? 0) + 1;
+    if (existing === undefined || existing === null) {
+      await this.db.knex('nyla_serial').insert({ guild_id: guildId, serial: next });
+    } else {
+      await this.db.knex('nyla_serial').where('guild_id', guildId).update({ serial: next });
+    }
+    return next;
   }
 
   /** Every list for one guild, in one read. */

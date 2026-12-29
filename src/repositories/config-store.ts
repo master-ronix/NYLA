@@ -27,6 +27,10 @@ interface StoredRow {
   violations: number;
   muted: boolean;
   updatedAt: number;
+  /** Report strikes (2026-12-29). A pardon clears the heat and the quarantine, never these. */
+  strikes: number;
+  /** True once three strikes quarantined the member for good. */
+  permanent: boolean;
 }
 
 interface ReportEntry {
@@ -39,6 +43,8 @@ interface Ledger {
   words: Partial<Record<WordTier, string[]>>;
   /** messageId → the distinct members who reported it (mass report protection, 2026-12-29). */
   reports: Record<string, ReportEntry>;
+  /** The last report serial this guild was given (2026-12-29). */
+  serial: number;
 }
 
 export interface LedgerSurface {
@@ -50,7 +56,7 @@ export interface LedgerSurface {
 const PRUNE_AFTER_MS = 14 * 24 * 60 * 60 * 1000;
 
 function emptyLedger(): Ledger {
-  return { heat: {}, words: {}, reports: {} };
+  return { heat: {}, words: {}, reports: {}, serial: 0 };
 }
 
 /** A report tally older than this is stale and is pruned with the rest. */
@@ -59,7 +65,7 @@ const REPORT_PRUNE_AFTER_MS = 24 * 60 * 60 * 1000;
 function readLedger(namespace: Record<string, unknown>): Ledger {
   const raw = namespace[LEDGER_KEY];
   if (raw === null || typeof raw !== 'object') return emptyLedger();
-  const candidate = raw as { heat?: unknown; words?: unknown; reports?: unknown };
+  const candidate = raw as { heat?: unknown; words?: unknown; reports?: unknown; serial?: unknown };
   const heat: Record<string, StoredRow> = {};
   if (candidate.heat !== null && typeof candidate.heat === 'object') {
     for (const [userId, value] of Object.entries(candidate.heat as Record<string, unknown>)) {
@@ -70,6 +76,8 @@ function readLedger(namespace: Record<string, unknown>): Ledger {
         violations: typeof row.violations === 'number' ? row.violations : 0,
         muted: row.muted === true,
         updatedAt: typeof row.updatedAt === 'number' ? row.updatedAt : 0,
+        strikes: typeof row.strikes === 'number' ? row.strikes : 0,
+        permanent: row.permanent === true,
       };
     }
   }
@@ -94,7 +102,8 @@ function readLedger(namespace: Record<string, unknown>): Ledger {
       };
     }
   }
-  return { heat, words, reports };
+  const serial = typeof candidate.serial === 'number' ? candidate.serial : 0;
+  return { heat, words, reports, serial };
 }
 
 export class ConfigHeatStore implements HeatStore {
@@ -126,7 +135,10 @@ export class ConfigHeatStore implements HeatStore {
   private async save(guildId: string, ledger: Ledger): Promise<void> {
     const cutoff = this.now() - PRUNE_AFTER_MS;
     for (const [userId, row] of Object.entries(ledger.heat)) {
-      if (row.heat <= 0 && !row.muted && row.updatedAt < cutoff) delete ledger.heat[userId];
+      // A row that still carries strikes is a RECORD, not stale state: a pardon leaves it in place.
+      if (row.heat <= 0 && !row.muted && row.strikes === 0 && row.updatedAt < cutoff) {
+        delete ledger.heat[userId];
+      }
     }
     const reportCutoff = this.now() - REPORT_PRUNE_AFTER_MS;
     for (const [messageId, entry] of Object.entries(ledger.reports)) {
@@ -150,16 +162,46 @@ export class ConfigHeatStore implements HeatStore {
         violations: row.violations,
         muted: row.muted,
         updatedAt: row.updatedAt,
+        strikes: row.strikes ?? 0,
+        permanent: row.permanent === true,
       };
       await this.save(row.guildId, ledger);
     });
   }
 
+  /**
+   * Pardon (2026-12-29): the heat, the violations and the quarantine go — the STRIKE RECORD stays.
+   * A member pardoned after three strikes keeps those three strikes; the next strike quarantines them
+   * for good again.
+   */
   async reset(guildId: string, userId: string): Promise<void> {
     await this.serialise(guildId, async () => {
       const ledger = await this.load(guildId);
-      delete ledger.heat[userId];
+      const row = ledger.heat[userId];
+      if (row === undefined) return;
+      if (row.strikes > 0) {
+        ledger.heat[userId] = {
+          heat: 0,
+          violations: 0,
+          muted: false,
+          updatedAt: this.now(),
+          strikes: row.strikes,
+          permanent: false,
+        };
+      } else {
+        delete ledger.heat[userId];
+      }
       await this.save(guildId, ledger);
+    });
+  }
+
+  /** The next report serial for the guild (2026-12-29) — one counter, never reused. */
+  async nextReportSerial(guildId: string): Promise<number> {
+    return await this.serialise(guildId, async () => {
+      const ledger = await this.load(guildId);
+      ledger.serial += 1;
+      await this.save(guildId, ledger);
+      return ledger.serial;
     });
   }
 

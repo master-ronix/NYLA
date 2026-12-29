@@ -28,6 +28,7 @@ import {
 import { parseChannelId, parseInteger, parseRoleId, parseWebhookUrl, parseWord } from '../wordguard/inputs.js';
 import { configSurface, heatStore, serviceFor, settingsFor } from '../lib/runtime.js';
 import { auditCard } from '../services/moderation.js';
+import { STRIKE_LIMIT } from '../services/nyla-service.js';
 import {
   addRole,
   deleteMessageOutcome,
@@ -792,24 +793,26 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
       }
 
       if (action === 'p') {
-        // Punish: the ban weight (a moderator-confirmed violation at the heaviest tier), the message
-        // deleted where it still exists, and the quarantine role applied when the band now says mute.
-        const recorded = await service.record(guildId, targetId, ['banword']);
+        // Punish: the ban weight (a moderator-confirmed violation at the heaviest tier), a STRIKE, the
+        // message deleted where it still exists, and the quarantine role applied when the band says mute
+        // — or for good once the member has three strikes (2026-12-29).
+        // THE STRIKE IS THE PUNISHMENT (2026-12-29): one strike, the ban weight's heat, one violation.
+        const struck = await service.addStrike(guildId, targetId);
+        const standing = struck.standing;
         const outcome = await deleteMessageOutcome(guild, channelId, messageId);
-        const deleted = outcome === 'deleted';
         let quarantined = false;
-        if (recorded.decision === 'mute' && settings.muteRoleId !== null) {
+        if ((struck.decision === 'mute' || standing.permanent) && settings.muteRoleId !== null) {
           const member = memberOf(guild, targetId);
           if (member !== undefined) quarantined = await addRole(member, settings.muteRoleId);
         }
         await audit(guildId, 'NYLA · report punished', [
           `**Author** · <@${targetId}>`,
-          `**Heat** · ${recorded.standing.heat}  ·  violations ${recorded.standing.violations}`,
-          `**Actions** · ${[outcome === 'deleted' ? 'message deleted' : outcome === 'gone' ? 'message already gone' : 'message not deleted', ...(quarantined ? ['quarantined'] : [])].join('  ·  ')}`,
+          `**Heat** · ${standing.heat}  ·  violations ${standing.violations}  ·  strikes ${standing.strikes} of ${STRIKE_LIMIT}`,
+          `**Actions** · ${[outcome === 'deleted' ? 'message deleted' : outcome === 'gone' ? 'message already gone' : 'message not deleted', ...(quarantined ? ['quarantined'] : []), ...(standing.permanent ? ['permanent quarantine'] : [])].join('  ·  ')}`,
           `-# by <@${presser}>`,
         ], inv.guild);
         return closed('Report · punished', [
-          `-# Heat **${recorded.standing.heat}** · violations ${recorded.standing.violations}`,
+          `-# Heat **${standing.heat}** · violations ${standing.violations} · strikes **${standing.strikes}** of ${STRIKE_LIMIT}`,
           `-# ${
             outcome === 'deleted'
               ? 'The message was deleted.'
@@ -817,11 +820,15 @@ export const nylaComponents: readonly NylaComponentHandler[] = [
                 ? 'The message was already gone.'
                 : 'The message could not be deleted — check NYLA’s permissions in that channel.'
           }`,
-          ...(quarantined
-            ? [`-# Quarantine role <@&${settings.muteRoleId}> applied.`]
-            : recorded.decision === 'mute'
-              ? ['-# The member could not be quarantined — check NYLA’s role position, or that a quarantine role is set.']
-              : [`-# Heat is ${recorded.standing.heat} — below the mute threshold, so no quarantine role was applied.`]),
+          ...(standing.permanent
+            ? [
+                `-# **Three strikes — the member is quarantined permanently.** The quarantine no longer decays; \`/pardon\` lifts it and clears the heat, but the strikes stay on the record.`,
+              ]
+            : quarantined
+              ? [`-# Quarantine role <@&${settings.muteRoleId}> applied.`]
+              : struck.decision === 'mute'
+                ? ['-# The member could not be quarantined — check NYLA’s role position, or that a quarantine role is set.']
+                : [`-# Heat is ${standing.heat} — below the mute threshold, so no quarantine role was applied.`]),
         ]);
       }
 

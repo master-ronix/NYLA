@@ -300,6 +300,7 @@ export async function translateToEnglish(
     // nothing is a failure.
     const plain = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
     if (plain !== '' && !plain.startsWith('{')) {
+      logInfo(`nyla-translation model=gemma4 language=unknown changed=yes bytes=${raw.length}`);
       return { english: plain.slice(0, 1500), language: 'unknown' };
     }
     logInfo(`nyla-sarvam-unparsed model=gemma4 bytes=${raw.length}`);

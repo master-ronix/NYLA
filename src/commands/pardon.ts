@@ -86,6 +86,9 @@ export const pardonCommand = defineCommand({
     return say([
       `**Pardon** · <@${targetId}>`,
       `-# Heat ${before.heat} → 0 · violations ${before.violations} → 0`,
+      // THE STRIKES STAY (2026-12-29): a pardon clears the heat and lifts the quarantine, never the
+      // report strikes — the next strike quarantines the member for good again.
+      `-# Strikes ${before.strikes} — kept on the record${before.permanent ? ' (the permanent quarantine is lifted)' : ''}`,
       settings.muteRoleId === null
         ? '-# No quarantine role is set, so no role was lifted.'
         : roleLifted

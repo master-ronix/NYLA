@@ -159,7 +159,7 @@ function fakeGuild(opts: { channel?: boolean; member?: boolean } = {}) {
     members: {
       cache: {
         get: (id: string) =>
-          opts.member === false || id !== AUTHOR
+          opts.member === false || (id !== AUTHOR && id !== INV)
             ? undefined
             : {
                 id,
@@ -301,8 +301,10 @@ describe('/Report — the command', () => {
       guild,
       fields: { reason: 'they are posting a gambling site' },
     });
-    expect(sent).toHaveLength(1);
+    // the review card, then the reporter's own DM confirmation (2026-12-29)
+    expect(sent).toHaveLength(2);
     expect(JSON.stringify(sent[0])).toContain(`<@${AUTHOR}>`);
+    expect(JSON.stringify(sent[1])).toContain('Report filed');
     expect(text(answer)).toContain('Report sent');
     expect(text(answer)).toContain(`<#${REVIEW}>`);
   });
@@ -315,6 +317,35 @@ describe('/Report — the command', () => {
     });
     // the modal submit carries ids only — the content must come back from the history
     expect(JSON.stringify(sent[0])).toContain('look at this');
+  });
+
+  test('the card carries the report id and the reporter gets it in a DM, not the log', async () => {
+    const { guild, sent } = fakeGuild();
+    await call('nyla:rsave:', [INV, AUTHOR, MESSAGE, CHANNEL], {
+      guild,
+      fields: { reason: 'they are posting a gambling site' },
+    });
+    const card = JSON.stringify(sent[0]);
+    expect(card).toContain('NYLA-0001');
+    // the confirmation is the reporter's DM, carrying the same id
+    const dm = JSON.stringify(sent[1]);
+    expect(dm).toContain('Report filed');
+    expect(dm).toContain('NYLA-0001');
+  });
+
+  test('the serial moves on for the next report', async () => {
+    const first = fakeGuild();
+    await call('nyla:rsave:', [INV, AUTHOR, MESSAGE, CHANNEL], {
+      guild: first.guild,
+      fields: { reason: 'they are posting a gambling site' },
+    });
+    const second = fakeGuild();
+    await call('nyla:rsave:', [INV, AUTHOR, MESSAGE, CHANNEL], {
+      guild: second.guild,
+      fields: { reason: 'they are posting a gambling site' },
+    });
+    expect(JSON.stringify(first.sent[0])).toContain('NYLA-0001');
+    expect(JSON.stringify(second.sent[0])).toContain('NYLA-0002');
   });
 
   test('refuses a reason that is too short', async () => {

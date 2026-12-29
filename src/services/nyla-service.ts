@@ -31,6 +31,8 @@ export interface HeatStore {
    * per message, so one member cannot drive the tally. Absent on a store that keeps no report counts.
    */
   recordReport?(guildId: string, messageId: string, reporterId: string): Promise<ReportTally>;
+  /** The next report serial for the guild (2026-12-29) — the number the report card carries. */
+  nextReportSerial?(guildId: string): Promise<number>;
 }
 
 export interface Standing {
@@ -39,7 +41,14 @@ export interface Standing {
   readonly muted: boolean;
   /** Epoch ms of the last violation, or `null`. */
   readonly lastViolationMs: number | null;
+  /** Report strikes (2026-12-29) — three of them quarantine the member for good. */
+  readonly strikes: number;
+  /** True once the strikes quarantined the member for good: the band never lifts it. */
+  readonly permanent: boolean;
 }
+
+/** Three strikes quarantine a member for good (2026-12-29). */
+export const STRIKE_LIMIT = 3;
 
 export interface Settled {
   readonly standing: Standing;
@@ -60,7 +69,7 @@ const MAX_WORD_LENGTH = 200;
 export const HOUR_MS = 3_600_000;
 
 function emptyStanding(): Standing {
-  return { heat: 0, violations: 0, muted: false, lastViolationMs: null };
+  return { heat: 0, violations: 0, muted: false, lastViolationMs: null, strikes: 0, permanent: false };
 }
 
 function toStanding(row: HeatRow): Standing {
@@ -69,6 +78,8 @@ function toStanding(row: HeatRow): Standing {
     violations: row.violations,
     muted: row.muted,
     lastViolationMs: row.updatedAt > 0 ? row.updatedAt : null,
+    strikes: row.strikes ?? 0,
+    permanent: row.permanent === true,
   };
 }
 
@@ -132,7 +143,14 @@ export class NylaService {
     if (heat !== row.heat) {
       await this.store.upsert({ ...row, heat, updatedAt: this.now() });
     }
-    return { heat, violations: row.violations, muted: row.muted, lastViolationMs: toStanding(row).lastViolationMs };
+    return {
+      heat,
+      violations: row.violations,
+      muted: row.muted,
+      lastViolationMs: toStanding(row).lastViolationMs,
+      strikes: row.strikes ?? 0,
+      permanent: row.permanent === true,
+    };
   }
 
   /**
@@ -152,13 +170,23 @@ export class NylaService {
       return { standing: emptyStanding(), decision: 'hold' };
     }
     const heat = this.decayed(row);
-    const decision = decideMute(heat, row.muted, this.policy);
-    const muted = decision === 'unmute' ? false : row.muted;
+    // A PERMANENT QUARANTINE NEVER DECAYS (2026-12-29): three report strikes set `permanent`, and the
+    // hysteresis band stops applying — the member stays quarantined until a moderator pardons them.
+    const permanent = row.permanent === true;
+    const decision = permanent ? 'hold' : decideMute(heat, row.muted, this.policy);
+    const muted = permanent ? true : decision === 'unmute' ? false : row.muted;
     if (heat !== row.heat || muted !== row.muted) {
       await this.store.upsert({ ...row, heat, muted, updatedAt: this.now() });
     }
     return {
-      standing: { heat, violations: row.violations, muted, lastViolationMs: toStanding(row).lastViolationMs },
+      standing: {
+        heat,
+        violations: row.violations,
+        muted,
+        lastViolationMs: toStanding(row).lastViolationMs,
+        strikes: row.strikes ?? 0,
+        permanent,
+      },
       decision,
     };
   }
@@ -186,7 +214,57 @@ export class NylaService {
     const heat = base + added;
     const violations = (row === null ? 0 : row.violations) + tiers.length;
     const wasMuted = row === null ? false : row.muted;
-    const decision = decideMute(heat, wasMuted, this.policy);
+    const permanent = row?.permanent === true;
+    const decision = permanent ? 'hold' : decideMute(heat, wasMuted, this.policy);
+    const muted = permanent ? true : decision === 'mute' ? true : decision === 'unmute' ? false : wasMuted;
+    await this.store.upsert({
+      guildId,
+      userId,
+      heat,
+      violations,
+      muted,
+      updatedAt: now,
+      strikes: row?.strikes ?? 0,
+      permanent,
+    });
+    return {
+      standing: {
+        heat,
+        violations,
+        muted,
+        lastViolationMs: now,
+        strikes: row?.strikes ?? 0,
+        permanent,
+      },
+      decision,
+      added,
+    };
+  }
+
+  /**
+   * A REPORT STRIKE (2026-12-29).
+   *
+   * A moderator's Punish on a report adds one strike and the ban tier's heat. Three strikes quarantine
+   * the member for good: `permanent` is set and the decay band never lifts it. Only `/pardon` lifts the
+   * quarantine — and it keeps the strikes, so the record is never lost.
+   */
+  async addStrike(guildId: string, userId: string): Promise<Recorded> {
+    return await this.serialise(`heat:${guildId}:${userId}`, () =>
+      this.addStrikeNow(guildId, userId),
+    );
+  }
+
+  private async addStrikeNow(guildId: string, userId: string): Promise<Recorded> {
+    const now = this.now();
+    const row = await this.store.find(guildId, userId);
+    const base = row === null ? 0 : this.decayed(row);
+    const strikes = (row?.strikes ?? 0) + 1;
+    const permanent = strikes >= STRIKE_LIMIT || row?.permanent === true;
+    const added = heatFor('banword', this.policy);
+    const heat = base + added;
+    const violations = (row?.violations ?? 0) + 1;
+    const wasMuted = row === null ? false : row.muted;
+    const decision = permanent ? 'mute' : decideMute(heat, wasMuted, this.policy);
     const muted = decision === 'mute' ? true : decision === 'unmute' ? false : wasMuted;
     await this.store.upsert({
       guildId,
@@ -195,9 +273,11 @@ export class NylaService {
       violations,
       muted,
       updatedAt: now,
+      strikes,
+      permanent,
     });
     return {
-      standing: { heat, violations, muted, lastViolationMs: now },
+      standing: { heat, violations, muted, lastViolationMs: now, strikes, permanent },
       decision,
       added,
     };

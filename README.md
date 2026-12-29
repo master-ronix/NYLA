@@ -97,6 +97,15 @@ Components V2 message, not a rendered page: the renderer keeps the module banner
 drops only the band and the footer, so an ephemeral page comes back wearing the notice grammar *plus* a
 banner. `CommandPageData.message` is the sanctioned route for a private surface the module builds itself.
 
+**Report id (3.11.0).** Every report carries a per-guild serial — `NYLA-0001`, `NYLA-0002` — on the review
+card, in the reporter's DM confirmation and in the ephemeral reply. The report-filed confirmation is the
+**reporter's DM**, not a change-log card.
+
+**Report strikes (3.11.0).** A moderator's Punish adds one strike and the ban tier's heat. Three strikes
+quarantine the member **permanently**: `permanent` is set and the hysteresis band stops applying, so the
+quarantine never decays. `/pardon` lifts the quarantine and clears the heat, but the strikes stay on the
+record — the next strike quarantines the member for good again.
+
 ## The reading — Sarvam
 
 Four Sarvam models, every one optional: with no key, nothing is called and NYLA behaves exactly as it did.

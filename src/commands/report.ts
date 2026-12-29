@@ -21,7 +21,7 @@ import {
   type CommandPageData,
   type ComponentsV2Message,
 } from '@quixotic_mnemonics/swastik';
-import { channelOf, deleteMessageOutcome, framed, notice, sendDirect } from '../lib/discord.js';
+import { channelOf, deleteMessageOutcome, framed, memberOf, notice, sendDirect } from '../lib/discord.js';
 import { heatStore, settingsFor } from '../lib/runtime.js';
 import { readReportAi, type ReportAi } from '../services/report-ai.js';
 import { auditCard } from '../services/moderation.js';
@@ -161,12 +161,15 @@ export function reportCard(
   reporterId: string,
   ai: ReportAi = {},
   reason?: string,
+  reportId?: string,
 ): ComponentsV2Message {
   const authorId = message.author?.id ?? '';
   const channelId = message.channelId ?? '';
   const messageId = message.id ?? '';
 
   const lines: string[] = [
+    // THE REPORT ID (2026-12-29): the serial a moderator, the reporter and the record all quote.
+    ...(reportId === undefined ? [] : [`**Report** · \`${reportId}\``]),
     `**Reported message** · <@${authorId}>${channelId === '' ? '' : `  ·  <#${channelId}>`}`,
     `**Reported by** · <@${reporterId}>`,
     ...(reason === undefined || reason.trim() === ''
@@ -338,6 +341,12 @@ export async function fileReport(input: FileReportInput): Promise<FileReportResu
   const store = heatStore();
   const lists = store === undefined ? undefined : await store.words(guildId).catch(() => undefined);
 
+  // THE REPORT ID (2026-12-29): a per-guild serial, never reused — the number the card, the reporter's
+  // DM and the reply all carry.
+  const serial =
+    store?.nextReportSerial === undefined ? 0 : await store.nextReportSerial(guildId).catch(() => 0);
+  const reportId = serial > 0 ? `NYLA-${String(serial).padStart(4, '0')}` : undefined;
+
   // MASS REPORT PROTECTION (2026-12-29): enough DISTINCT members reporting one message delete it,
   // without waiting for a moderator. A reporter counts once per message; `massReportThreshold` 0 = off.
   const threshold = settings.massReportThreshold;
@@ -371,27 +380,36 @@ export async function fileReport(input: FileReportInput): Promise<FileReportResu
     mediaScan: settings.aiMediaScan,
     reason,
   });
-  const delivered = await sendDirect(reviewChannel, reportCard(message, reporterId, ai, reason));
+  const delivered = await sendDirect(
+    reviewChannel,
+    reportCard(message, reporterId, ai, reason, reportId),
+  );
   if (!delivered) {
     return {
       ok: false,
       message: `**NYLA could not post to the review channel.**\n-# Check that NYLA can see and write in <#${reviewChannelId}>.`,
     };
   }
-  await auditCard(
-    settings,
-    'NYLA · report filed',
-    [
-      `**Author** · <@${authorId}>  ·  <#${channelId}>`,
-      `**Reported by** · <@${reporterId}>`,
-      `-# reason: ${clip(reason, 200)}`,
-    ],
-    guild,
+  // THE CONFIRMATION IS THE REPORTER'S DM, NOT THE LOG (2026-12-29): the reporter is told in private
+  // what was filed and under which id; the change-log no longer carries a report-filed card.
+  const reporter = memberOf(guild as never, reporterId);
+  await sendDirect(
+    reporter?.user ?? reporter,
+    framed(
+      'Nyla',
+      [
+        `**Report filed**${reportId === undefined ? '' : `  ·  \`${reportId}\``}`,
+        `**Message** · <@${authorId}>  ·  <#${channelId}>`,
+        `**Reason** · ${clip(reason, 400)}`,
+        `-# A moderator will review it in <#${reviewChannelId}>.`,
+      ],
+      ACCENT_REPORT,
+    ),
   );
   return {
     ok: true,
     message: [
-      `**Report sent** · <#${reviewChannelId}>`,
+      `**Report sent** · <#${reviewChannelId}>${reportId === undefined ? '' : `  ·  \`${reportId}\``}`,
       ...(massOutcome === 'deleted'
         ? ['-# Enough members reported it — the message was deleted.']
         : []),
