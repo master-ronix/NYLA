@@ -420,6 +420,21 @@ describe('the review controls', () => {
     expect(text(answer)).toContain('Quarantine role');
   });
 
+  test('three Punishes quarantine the member permanently', async () => {
+    tables['nyla_heat'] = [];
+    const { guild, roles } = fakeGuild();
+    const press = () =>
+      call('nyla:review:', [INV, 'p', AUTHOR, MESSAGE, CHANNEL], {
+        userId: '999999999999999999',
+        guild,
+      });
+    await press();
+    await press();
+    const answer = await press();
+    expect(text(answer)).toContain('permanently');
+    expect(roles).toEqual(['123456789012345678']);
+  });
+
   test('Warn charges the soft weight and tells the member privately', async () => {
     const { guild, sent } = fakeGuild();
     const answer = await call('nyla:review:', [INV, 'w', AUTHOR, MESSAGE, CHANNEL], {
