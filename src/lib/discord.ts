@@ -156,9 +156,14 @@ export async function deleteMessageById(
 export function notice(
   lines: readonly string[],
   accent?: number,
-  options: { ephemeral?: boolean } = {},
+  options: { ephemeral?: boolean; actions?: readonly unknown[] } = {},
 ): ComponentsV2Message {
-  const blocks = lines.filter((line) => line.trim() !== '').map((line) => textDisplay(line));
+  const blocks = [
+    ...lines.filter((line) => line.trim() !== '').map((line) => textDisplay(line)),
+    // A notice may carry one control (2026-12-29): the report reason's button sits under the question
+    // inside the same container, in the notice grammar — no accent, no identity band.
+    ...((options.actions ?? []) as never[]),
+  ];
   // The private grammar carries NO accent colour: a coloured container is a public-surface signal, and the
   // framework's own renderer drops it for an ephemeral message for that reason.
   const colour = options.ephemeral === true ? undefined : accent;

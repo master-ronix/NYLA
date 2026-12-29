@@ -17,7 +17,7 @@
  * NOTHING HERE THROWS. A moderation path that cannot reach a model still moderates: the call fails, the
  * caller gets `undefined`, and the report card carries what it had.
  */
-import { httpPort, logInfo, secret } from './runtime.js';
+import { guildAttachmentPort, httpPort, logInfo, secret } from './runtime.js';
 
 /** The Sarvam API root. */
 const SARVAM_BASE = 'https://api.sarvam.ai';
@@ -102,6 +102,18 @@ export function sarvamConfigured(): boolean {
  * no AI lines (2026-12-28). The port is the one egress; the deployment must allowlist the host
  * (`WHITEBOX_HTTP_ALLOWLIST`). Returns `{ status, text }`, or `undefined` on any failure.
  */
+/** A Discord attachment's bytes as base64, through the core's guild port (2026-12-29). */
+async function guildAttachmentBase64(url: string): Promise<string | undefined> {
+  const port = guildAttachmentPort();
+  if (port === undefined) return undefined;
+  try {
+    const out = (await port.attachment(url)) as { base64?: unknown } | null;
+    return out !== null && typeof out?.base64 === 'string' && out.base64 !== '' ? out.base64 : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function requestText(
   url: string,
   init: {
@@ -573,16 +585,20 @@ export async function transcribeAudio(
       // own, so the bare fetch() this used to make could never succeed: voice detection never ran
       // and no card carried a transcript. The note is downloaded as base64, the multipart body is
       // built as bytes, and the transcript comes back as JSON.
-      const audio = await requestText(url, { method: 'GET', responseEncoding: 'base64' });
-      if (
-        audio === undefined ||
-        audio.status < 200 ||
-        audio.status >= 300 ||
-        audio.text === ''
-      ) {
-        logInfo(`nyla-voice-fetch-failed status=${audio?.status ?? 0}`);
-        return undefined;
+      // THE BYTES COME FROM THE CORE FIRST (2026-12-29): `guild.attachment(url)` answers a Discord
+      // attachment's bytes as base64 without the CDN having to be on the http allowlist — which is
+      // what refused the download and left the card with no voice line. The http port stays as the
+      // fallback for a host that offers no guild port.
+      const viaGuild = await guildAttachmentBase64(url);
+      let audio = viaGuild;
+      if (audio === undefined) {
+        const viaHttp = await requestText(url, { method: 'GET', responseEncoding: 'base64' });
+        if (viaHttp !== undefined && viaHttp.status >= 200 && viaHttp.status < 300) {
+          audio = viaHttp.text === '' ? undefined : viaHttp.text;
+        }
+        if (audio === undefined) logInfo(`nyla-voice-fetch-failed status=${viaHttp?.status ?? 0}`);
       }
+      if (audio === undefined) return undefined;
       const boundary = `----nyla${Date.now().toString(16)}`;
       const bodyBase64 = multipartBodyBase64(boundary, [
         {
@@ -592,7 +608,7 @@ export async function transcribeAudio(
             contentType !== undefined && contentType !== null && contentType !== ''
               ? contentType
               : 'audio/ogg',
-          base64: audio.text,
+          base64: audio,
         },
         { name: 'model', value: 'saaras:v4' },
         { name: 'mode', value: 'translate' },

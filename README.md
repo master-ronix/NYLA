@@ -99,7 +99,9 @@ banner. `CommandPageData.message` is the sanctioned route for a private surface 
 
 **Report id (3.11.0).** Every report carries a per-guild serial — `NYLA-0001`, `NYLA-0002` — on the review
 card, in the reporter's DM confirmation and in the ephemeral reply. The report-filed confirmation is the
-**reporter's DM**, not a change-log card.
+**reporter's DM**, not a change-log card; when the reporter's DMs are closed the confirmation is carried by
+the private reply instead. The reason prompt is the **notice grammar** (no accent, no band) and a slow
+handler shows the renderer's working notice while the summary is compiled.
 
 **Report strikes (3.11.0).** A moderator's Punish adds one strike and the ban tier's heat. Three strikes
 quarantine the member **permanently**: `permanent` is set and the hysteresis band stops applying, so the
@@ -118,10 +120,10 @@ Four Sarvam models, every one optional: with no key, nothing is called and NYLA 
 | `saaras:v4` | a reported voice note | an English transcript, run through the word lists |
 
 **Media (3.12.0).** A reported message's attachments come from the channel history, so the card reads an
-image's text and a voice note's transcript again. The voice note is downloaded and uploaded as base64
-through the core's http port (`responseEncoding: 'base64'`, `bodyBase64`) — a cell has no network of its
-own. **`cdn.discordapp.com` must be on `WHITEBOX_HTTP_ALLOWLIST`** beside `api.sarvam.ai`, or the download is
-refused (`whitebox-http-refused`) and the card carries no voice line.
+image's text and a voice note's transcript again. The voice note is downloaded as base64 through the core's
+`guild.attachment(url)` (2026-12-29 — a Discord CDN host only, so `cdn.discordapp.com` need not be on
+`WHITEBOX_HTTP_ALLOWLIST`) and uploaded as a base64 multipart body through the http port
+(`bodyBase64`, `responseEncoding: 'base64'`).
 
 **The context transcript (3.10.0).** The reported member's own previous `aiContextMessages` messages, the
 reported message, the reporter's reason, and each line's attachments (`[media: image]`). Another member's

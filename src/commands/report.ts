@@ -393,7 +393,7 @@ export async function fileReport(input: FileReportInput): Promise<FileReportResu
   // THE CONFIRMATION IS THE REPORTER'S DM, NOT THE LOG (2026-12-29): the reporter is told in private
   // what was filed and under which id; the change-log no longer carries a report-filed card.
   const reporter = memberOf(guild as never, reporterId);
-  await sendDirect(
+  const dmDelivered = await sendDirect(
     reporter?.user ?? reporter,
     framed(
       'Nyla',
@@ -413,7 +413,15 @@ export async function fileReport(input: FileReportInput): Promise<FileReportResu
       ...(massOutcome === 'deleted'
         ? ['-# Enough members reported it — the message was deleted.']
         : []),
-      '-# A moderator will review it.',
+      // WHEN THE DM IS CLOSED (2026-12-29): the confirmation is carried by this private reply instead —
+      // the reporter is never left with no record of what they filed.
+      ...(dmDelivered
+        ? ['-# A moderator will review it. A copy is in your DMs.']
+        : [
+            '-# A moderator will review it.',
+            '-# Your DMs are closed, so the confirmation is shown here only:',
+            `-# **Report filed**${reportId === undefined ? '' : ` · \`${reportId}\``} · <@${authorId}> · <#${channelId}> · reason: ${clip(reason, 200)}`,
+          ]),
     ].join('\n'),
   };
 }
@@ -459,14 +467,16 @@ const execute = async (
   // filling the review channel.
   const messageId = target.id ?? '';
   const channelId = target.channelId ?? '';
-  const prompt = framed(
-    'Nyla',
+  // THE NOTICE GRAMMAR, NOT A PAGE (2026-12-29). This is a private follow-up to a context-menu
+  // command: an ephemeral message is a notice — no accent colour, no identity band, no footer. The
+  // old card wrapped it in the page frame (band + accent + banner) and read as a public page.
+  const prompt = notice(
     [
-      `**Reported message** · <@${authorId}>${channelId === '' ? '' : `  ·  <#${channelId}>`}`,
-      '**Give a reason** — why does this break the community guidelines?',
-      '-# Press the button and write one or two sentences. A moderator reads it, and a summary is written with it.',
+      `**Report a message** · <@${authorId}>${channelId === '' ? '' : `  ·  <#${channelId}>`}`,
+      '**Why does this break the community guidelines?**',
+      '-# Press the button and write one or two sentences. A moderator reads the report with the message and the context around it.',
     ],
-    ACCENT_REPORT,
+    undefined,
     {
       ephemeral: true,
       actions: [

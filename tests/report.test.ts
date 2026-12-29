@@ -118,7 +118,7 @@ const reportedMessage = () => ({
 });
 
 /** A guild with the review channel, the reported channel and the member cache. */
-function fakeGuild(opts: { channel?: boolean; member?: boolean } = {}) {
+function fakeGuild(opts: { channel?: boolean; member?: boolean; dmClosed?: boolean } = {}) {
   const sent: unknown[] = [];
   const deleted: string[] = [];
   const roles: string[] = [];
@@ -163,7 +163,13 @@ function fakeGuild(opts: { channel?: boolean; member?: boolean } = {}) {
             ? undefined
             : {
                 id,
-                user: { id, send: async (payload: unknown) => sent.push(payload) },
+                user: {
+                  id,
+                  send: async (payload: unknown) => {
+                    if (opts.dmClosed === true) throw new Error('Cannot send messages to this user');
+                    sent.push(payload);
+                  },
+                },
                 roles: {
                   add: async (roleId: string) => {
                     roles.push(roleId);
@@ -331,6 +337,17 @@ describe('/Report — the command', () => {
     const dm = JSON.stringify(sent[1]);
     expect(dm).toContain('Report filed');
     expect(dm).toContain('NYLA-0001');
+  });
+
+  test('when the reporter’s DMs are closed, the private reply carries the confirmation', async () => {
+    const { guild } = fakeGuild({ dmClosed: true });
+    const answer = await call('nyla:rsave:', [INV, AUTHOR, MESSAGE, CHANNEL], {
+      guild,
+      fields: { reason: 'they are posting a gambling site' },
+    });
+    const said = JSON.stringify(answer);
+    expect(said).toContain('DMs are closed');
+    expect(said).toContain('NYLA-0001');
   });
 
   test('the serial moves on for the next report', async () => {

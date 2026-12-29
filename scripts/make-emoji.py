@@ -43,123 +43,143 @@ def circle(draw, cx, cy, r, width=None):
 
 
 # ---------------------------------------------------------------- glyphs
+#
+# 2026-12-29 — the set is redrawn on one grid: a 0.18-0.82 optical box, one stroke weight (0.08),
+# round caps and joins, and one meaning per icon. Every glyph is a stroke drawing, never a filled
+# blob, so the set reads as one family at 20 px and at 128 px alike.
+
+BOX_LO, BOX_HI = 0.18, 0.82
+
 
 def glyph_shield(d):
-    polyline(d, [(0.30, 0.20), (0.70, 0.20), (0.70, 0.50), (0.62, 0.66), (0.50, 0.80),
-                 (0.38, 0.66), (0.30, 0.50)], closed=True)
+    """Quarantine role — a shield: the member is held, not banned."""
+    polyline(d, [(0.50, 0.14), (0.80, 0.24), (0.80, 0.50), (0.72, 0.68), (0.50, 0.86),
+                 (0.28, 0.68), (0.20, 0.50), (0.20, 0.24)], closed=True)
 
 
 def glyph_plane(d):
-    polyline(d, [(0.15, 0.50), (0.85, 0.15), (0.60, 0.85), (0.45, 0.55)], closed=True)
-    line(d, [(0.45, 0.55), (0.85, 0.15)])
+    """Log webhook — a paper plane: NYLA posts the log out to the webhook."""
+    polyline(d, [(0.14, 0.52), (0.86, 0.16), (0.58, 0.86), (0.46, 0.56)], closed=True)
+    line(d, [(0.46, 0.56), (0.86, 0.16)])
 
 
 def glyph_gauge(d):
+    """Threshold — a gauge: the heat band a member crosses."""
     w = int(S * STROKE)
-    d.arc((0.18 * S, 0.22 * S, 0.82 * S, 0.86 * S), 180, 360, fill=WHITE, width=w)
-    line(d, [(0.50, 0.58), (0.68, 0.36)])
-    circle(d, 0.50, 0.58, 0.055)
+    d.arc((0.16 * S, 0.22 * S, 0.84 * S, 0.90 * S), 180, 360, fill=WHITE, width=w)
+    line(d, [(0.50, 0.62), (0.68, 0.38)])
+    circle(d, 0.50, 0.62, 0.055)
 
 
 def glyph_hourglass(d):
-    polyline(d, [(0.30, 0.22), (0.70, 0.22), (0.50, 0.50), (0.70, 0.78), (0.30, 0.78),
-                 (0.50, 0.50)], closed=True)
-    line(d, [(0.24, 0.16), (0.76, 0.16)])
-    line(d, [(0.24, 0.84), (0.76, 0.84)])
+    """Cooldown — an hourglass: heat decays with time."""
+    line(d, [(0.26, 0.16), (0.74, 0.16)])
+    line(d, [(0.26, 0.84), (0.74, 0.84)])
+    polyline(d, [(0.32, 0.16), (0.68, 0.16), (0.52, 0.50), (0.68, 0.84), (0.32, 0.84),
+                 (0.48, 0.50)], closed=True)
 
 
 def glyph_flag(d):
-    # A report flag: the pole, and a pennant hanging off its top.
-    line(d, [(0.32, 0.18), (0.32, 0.82)])
-    polyline(d, [(0.32, 0.22), (0.72, 0.34), (0.32, 0.50)])
+    """Review channel — a flag: where a report is raised for a moderator."""
+    line(d, [(0.30, 0.14), (0.30, 0.86)])
+    polyline(d, [(0.30, 0.20), (0.76, 0.34), (0.30, 0.48)], closed=True)
 
 
-def glyph_spark(d):
-    # A four-point spark — the AI review.
-    line(d, [(0.50, 0.18), (0.50, 0.82)])
-    line(d, [(0.18, 0.50), (0.82, 0.50)])
-    polyline(d, [(0.50, 0.30), (0.70, 0.50), (0.50, 0.70), (0.30, 0.50)], closed=True)
+def glyph_document(d):
+    """Context — a document: the messages read around the report."""
+    polyline(d, [(0.28, 0.14), (0.60, 0.14), (0.74, 0.30), (0.74, 0.86), (0.28, 0.86)], closed=True)
+    line(d, [(0.60, 0.14), (0.60, 0.30), (0.74, 0.30)])
+    line(d, [(0.38, 0.46), (0.64, 0.46)])
+    line(d, [(0.38, 0.60), (0.64, 0.60)])
+    line(d, [(0.38, 0.74), (0.54, 0.74)])
 
 
 def glyph_clip(d):
-    # A clipboard — the audit trail.
-    polyline(d, [(0.28, 0.26), (0.28, 0.84), (0.72, 0.84), (0.72, 0.26)])
-    polyline(d, [(0.40, 0.26), (0.40, 0.16), (0.60, 0.16), (0.60, 0.26)])
-    line(d, [(0.38, 0.46), (0.62, 0.46)])
-    line(d, [(0.38, 0.60), (0.62, 0.60)])
-    line(d, [(0.38, 0.72), (0.54, 0.72)])
+    """Audit channel — a clipboard: the record of what a moderator did."""
+    polyline(d, [(0.26, 0.26), (0.26, 0.86), (0.74, 0.86), (0.74, 0.26)], closed=False)
+    polyline(d, [(0.38, 0.26), (0.38, 0.14), (0.62, 0.14), (0.62, 0.26)], closed=False)
+    line(d, [(0.36, 0.48), (0.64, 0.48)])
+    line(d, [(0.36, 0.62), (0.64, 0.62)])
+    line(d, [(0.36, 0.74), (0.54, 0.74)])
 
 
-def glyph_stack(d):
-    # Three stacked bars — the mass report count.
-    line(d, [(0.24, 0.34), (0.76, 0.34)])
-    line(d, [(0.24, 0.50), (0.76, 0.50)])
-    line(d, [(0.24, 0.66), (0.76, 0.66)])
+def glyph_bars(d):
+    """Mass report — three rising bars: how many members reported one message."""
+    line(d, [(0.30, 0.80), (0.30, 0.56)])
+    line(d, [(0.50, 0.80), (0.50, 0.40)])
+    line(d, [(0.70, 0.80), (0.70, 0.24)])
 
 
 def glyph_dot(d):
-    # A filled dot — the confidence band.
-    circle(d, 0.50, 0.50, 0.26)
+    """Confidence band — one filled dot, in the band's colour."""
+    circle(d, 0.50, 0.50, 0.28)
 
 
 def glyph_hammer(d):
-    # A gavel — punish.
-    polyline(d, [(0.30, 0.30), (0.62, 0.18), (0.72, 0.40), (0.40, 0.52)], closed=True)
-    line(d, [(0.52, 0.46), (0.30, 0.78)])
+    """Punish — a gavel: the moderator's decision."""
+    line(d, [(0.52, 0.24), (0.76, 0.48)], 0.17)
+    line(d, [(0.62, 0.54), (0.30, 0.84)], 0.09)
+    line(d, [(0.24, 0.86), (0.52, 0.86)], 0.09)
 
 
 def glyph_alert(d):
-    # A warning triangle — warn.
-    polyline(d, [(0.50, 0.18), (0.84, 0.78), (0.16, 0.78)], closed=True)
-    line(d, [(0.50, 0.40), (0.50, 0.60)])
-    circle(d, 0.50, 0.69, 0.02)
+    """Warn — a warning triangle."""
+    polyline(d, [(0.50, 0.16), (0.86, 0.80), (0.14, 0.80)], closed=True)
+    line(d, [(0.50, 0.38), (0.50, 0.58)])
+    circle(d, 0.50, 0.69, 0.028)
 
 
 def glyph_cross(d):
-    # A cross — ignore.
-    line(d, [(0.28, 0.28), (0.72, 0.72)])
-    line(d, [(0.72, 0.28), (0.28, 0.72)])
+    """Ignore — a cross: no action taken."""
+    line(d, [(0.26, 0.26), (0.74, 0.74)])
+    line(d, [(0.74, 0.26), (0.26, 0.74)])
 
 
 def glyph_bubble(d):
-    # A speech bubble — the report reason.
-    polyline(d, [(0.22, 0.26), (0.78, 0.26), (0.78, 0.64), (0.46, 0.64), (0.34, 0.80), (0.34, 0.64), (0.22, 0.64)], closed=True)
+    """The report reason — a speech bubble with the member's words."""
+    polyline(d, [(0.20, 0.22), (0.80, 0.22), (0.80, 0.66), (0.44, 0.66), (0.28, 0.84),
+                 (0.28, 0.66), (0.20, 0.66)], closed=True)
+    line(d, [(0.32, 0.38), (0.68, 0.38)])
+    line(d, [(0.32, 0.52), (0.56, 0.52)])
 
 
 def glyph_check(d):
-    line(d, [(0.26, 0.52), (0.43, 0.69), (0.74, 0.32)])
+    """On — a tick."""
+    line(d, [(0.24, 0.52), (0.42, 0.70), (0.76, 0.30)])
 
 
 def glyph_dash(d):
-    line(d, [(0.27, 0.50), (0.73, 0.50)])
+    """Off — a dash."""
+    line(d, [(0.28, 0.50), (0.72, 0.50)])
 
 
 def glyph_plus(d):
-    line(d, [(0.50, 0.24), (0.50, 0.76)])
-    line(d, [(0.24, 0.50), (0.76, 0.50)])
+    """Add — a plus."""
+    line(d, [(0.50, 0.22), (0.50, 0.78)])
+    line(d, [(0.22, 0.50), (0.78, 0.50)])
 
 
 def glyph_trash(d):
-    line(d, [(0.24, 0.30), (0.76, 0.30)])
-    line(d, [(0.42, 0.22), (0.58, 0.22)])
-    line(d, [(0.42, 0.22), (0.42, 0.30)])
-    line(d, [(0.58, 0.22), (0.58, 0.30)])
-    polyline(d, [(0.31, 0.30), (0.35, 0.80), (0.65, 0.80), (0.69, 0.30)])
-    line(d, [(0.44, 0.42), (0.45, 0.70)])
-    line(d, [(0.56, 0.42), (0.55, 0.70)])
+    """Delete — a bin."""
+    line(d, [(0.22, 0.30), (0.78, 0.30)])
+    polyline(d, [(0.40, 0.30), (0.40, 0.18), (0.60, 0.18), (0.60, 0.30)], closed=False)
+    polyline(d, [(0.30, 0.30), (0.36, 0.84), (0.64, 0.84), (0.70, 0.30)], closed=False)
+    line(d, [(0.44, 0.44), (0.45, 0.70)])
+    line(d, [(0.56, 0.44), (0.55, 0.70)])
 
 
 def glyph_chevron_left(d):
-    line(d, [(0.60, 0.26), (0.36, 0.50), (0.60, 0.74)])
+    line(d, [(0.60, 0.24), (0.36, 0.50), (0.60, 0.76)])
 
 
 def glyph_chevron_right(d):
-    line(d, [(0.40, 0.26), (0.64, 0.50), (0.40, 0.74)])
+    line(d, [(0.40, 0.24), (0.64, 0.50), (0.40, 0.76)])
 
 
 def glyph_home(d):
-    line(d, [(0.18, 0.50), (0.50, 0.20), (0.82, 0.50)])
-    polyline(d, [(0.30, 0.46), (0.30, 0.80), (0.70, 0.80), (0.70, 0.46)])
+    """Home — a house."""
+    line(d, [(0.16, 0.50), (0.50, 0.18), (0.84, 0.50)])
+    polyline(d, [(0.28, 0.44), (0.28, 0.82), (0.72, 0.82), (0.72, 0.44)], closed=False)
 
 
 # ---------------------------------------------------------------- composition
@@ -182,6 +202,16 @@ def badge(top, bottom):
     inset = int(S * 0.045)
     md.rounded_rectangle((inset, inset, S - inset, S - inset), radius=int(S * 0.24), fill=255)
     img.paste(grad, (0, 0), mask)
+    # A 1 px inner rim, white at 12%: the badge reads as a finished tile at small sizes.
+    rim = Image.new('RGBA', (S, S), (0, 0, 0, 0))
+    rd = ImageDraw.Draw(rim)
+    rd.rounded_rectangle(
+        (inset, inset, S - inset, S - inset),
+        radius=int(S * 0.24),
+        outline=(255, 255, 255, 30),
+        width=max(2, int(S * 0.012)),
+    )
+    img.alpha_composite(rim)
     return img
 
 
@@ -197,9 +227,9 @@ BADGES = {
     'nyla_threshold': ((0xff, 0xb0, 0x2e), (0xe0, 0x7a, 0x00), glyph_gauge),
     'nyla_cooldown':  ((0x2c, 0xc4, 0xc0), (0x0b, 0x8a, 0x8a), glyph_hourglass),
     'nyla_review':    ((0xed, 0x42, 0x45), (0xa8, 0x1f, 0x22), glyph_flag),
-    'nyla_ai':        ((0x8b, 0x5c, 0xf6), (0x5b, 0x21, 0xb6), glyph_spark),
+    'nyla_ai':        ((0x8b, 0x5c, 0xf6), (0x5b, 0x21, 0xb6), glyph_document),
     'nyla_audit':     ((0x60, 0x7d, 0x8b), (0x37, 0x47, 0x4f), glyph_clip),
-    'nyla_mass':      ((0xff, 0x6b, 0x6b), (0xc2, 0x2a, 0x2a), glyph_stack),
+    'nyla_mass':      ((0xff, 0x6b, 0x6b), (0xc2, 0x2a, 0x2a), glyph_bars),
     'nyla_conf_red':    ((0xed, 0x42, 0x45), (0xa8, 0x1f, 0x22), glyph_dot),
     'nyla_conf_orange': ((0xff, 0x9a, 0x2e), (0xd0, 0x66, 0x00), glyph_dot),
     'nyla_conf_yellow': ((0xf5, 0xd0, 0x3f), (0xc9, 0x9a, 0x00), glyph_dot),

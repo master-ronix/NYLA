@@ -38,6 +38,11 @@ export interface HttpPortSurface {
   request(input: unknown): Promise<unknown>;
 }
 
+/** The guild port's attachment read (2026-12-29): a Discord CDN file's bytes, base64. */
+export interface GuildAttachmentPort {
+  attachment(url: string): Promise<unknown>;
+}
+
 /** The core's log port — the module's own lines, beside the core's (2026-12-29). */
 export interface LogPortSurface {
   info(message: string, meta?: Record<string, unknown>): Promise<unknown>;
@@ -50,6 +55,7 @@ interface Runtime {
   readonly secrets?: ModuleSecretsSurface;
   readonly http?: HttpPortSurface;
   readonly log?: LogPortSurface;
+  readonly guild?: GuildAttachmentPort;
 }
 
 let runtime: Runtime = {};
@@ -101,6 +107,14 @@ export function captureRuntime(container: unknown): void {
     logCandidate !== undefined && typeof logCandidate.info === 'function'
       ? (logCandidate as LogPortSurface)
       : undefined;
+  // THE GUILD PORT (2026-12-29): `guild.attachment(url)` answers a Discord attachment's bytes as
+  // base64. The http port is allowlisted per host and the CDN is not on that list, so a voice note
+  // was never downloaded — the bytes come from the core, which already holds the client.
+  const guildCandidate = (container as { guild?: { attachment?: unknown } } | undefined)?.guild;
+  const guild =
+    guildCandidate !== undefined && typeof guildCandidate.attachment === 'function'
+      ? (guildCandidate as GuildAttachmentPort)
+      : undefined;
   runtime = {
     ...(db !== undefined && db !== null && typeof db.knex === 'function' ? { db } : {}),
     ...(config !== undefined && config !== null ? { config } : {}),
@@ -109,7 +123,13 @@ export function captureRuntime(container: unknown): void {
       : {}),
     ...(http !== undefined ? { http } : {}),
     ...(log !== undefined ? { log } : {}),
+    ...(guild !== undefined ? { guild } : {}),
   };
+}
+
+/** The guild port's attachment read, or `undefined` when this host offers none. */
+export function guildAttachmentPort(): GuildAttachmentPort | undefined {
+  return runtime.guild;
 }
 
 /** One line through the core's log port — a no-op when the host offers none. */
