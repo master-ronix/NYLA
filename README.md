@@ -117,6 +117,12 @@ Four Sarvam models, every one optional: with no key, nothing is called and NYLA 
 | `sarvam-vision-v1` | a reported image | the text inside it (a document parse) |
 | `saaras:v4` | a reported voice note | an English transcript, run through the word lists |
 
+**Media (3.12.0).** A reported message's attachments come from the channel history, so the card reads an
+image's text and a voice note's transcript again. The voice note is downloaded and uploaded as base64
+through the core's http port (`responseEncoding: 'base64'`, `bodyBase64`) — a cell has no network of its
+own. **`cdn.discordapp.com` must be on `WHITEBOX_HTTP_ALLOWLIST`** beside `api.sarvam.ai`, or the download is
+refused (`whitebox-http-refused`) and the card carries no voice line.
+
 **The context transcript (3.10.0).** The reported member's own previous `aiContextMessages` messages, the
 reported message, the reporter's reason, and each line's attachments (`[media: image]`). Another member's
 context is added ONLY when the reported message is a reply — then the replied-to message and that member's

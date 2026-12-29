@@ -239,7 +239,9 @@ export async function readReportAi(
   // transcript too, so the summary describes the whole message — not only the typing around it.
   const [vision, voice] = await Promise.all([
     image?.url === undefined ? Promise.resolve(undefined) : readImage(image.url),
-    audio?.url === undefined ? Promise.resolve(undefined) : transcribeAudio(audio.url),
+    audio?.url === undefined
+      ? Promise.resolve(undefined)
+      : transcribeAudio(audio.url, audio.name, audio.contentType),
   ]);
 
   let transcript = await surroundingTranscript(

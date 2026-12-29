@@ -146,7 +146,12 @@ describe('readReportAi', () => {
       if (String(url).includes('/speech-to-text')) {
         return { ok: true, json: async () => ({ transcript: 'you are an idiot' }) };
       }
-      return { ok: true, blob: async () => new Blob(['audio']) };
+      // the note is downloaded as bytes through the http port (2026-12-29)
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => new TextEncoder().encode('audio').buffer,
+      };
     }) as unknown as typeof fetch;
 
     const ai = await readReportAi(
@@ -171,7 +176,12 @@ describe('readReportAi', () => {
       if (String(url).includes('/speech-to-text')) {
         return { ok: true, json: async () => ({ transcript: 'this is spammy nonsense' }) };
       }
-      return { ok: true, blob: async () => new Blob(['audio']), json: async () => ({}) };
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => new TextEncoder().encode('audio').buffer,
+        json: async () => ({}),
+      };
     }) as unknown as typeof fetch;
 
     const lists = { softword: [], badword: ['spammy'], banword: [], whitelist: [], regex: [] };

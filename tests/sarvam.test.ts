@@ -7,6 +7,7 @@ import {
   sarvamApiKey,
   sarvamConfigured,
   summariseReport,
+  transcribeAudio,
   translateToEnglish,
 } from '../src/lib/sarvam.js';
 
@@ -182,6 +183,49 @@ describe('the outbound path', () => {
     const first = requests[0] as { url?: string; method?: string };
     expect(first.url).toContain('api.sarvam.ai/v2/chat/completions');
     expect(first.method).toBe('POST');
+  });
+});
+
+describe('a voice note through the port', () => {
+  test('is downloaded as base64 and uploaded as a base64 multipart body', async () => {
+    const requests: Array<Record<string, unknown>> = [];
+    captureRuntime({
+      tryResolve: (token: symbol) =>
+        token === Symbol.for('core.Secrets')
+          ? {
+              get: (key: string) => (key === 'SARVAM_API_KEY' ? 'sk-test' : undefined),
+              has: () => true,
+            }
+          : undefined,
+      http: {
+        request: async (input: unknown) => {
+          requests.push(input as Record<string, unknown>);
+          const url = String((input as { url?: string }).url ?? '');
+          if (url.includes('cdn.discordapp.com')) {
+            return { status: 200, body: Buffer.from('audio-bytes').toString('base64') };
+          }
+          return { status: 200, body: JSON.stringify({ transcript: 'you are an idiot' }) };
+        },
+      },
+    });
+    stubFetch(() => {
+      throw new Error('fetch must not be called when the port answers');
+    });
+
+    const out = await transcribeAudio(
+      'https://cdn.discordapp.com/a.ogg',
+      'a.ogg',
+      'audio/ogg',
+    );
+    expect(out).toBe('you are an idiot');
+    expect(requests[0]?.['responseEncoding']).toBe('base64');
+    const upload = requests[1] as { url?: string; bodyBase64?: string };
+    expect(String(upload.url)).toContain('/speech-to-text');
+    expect(typeof upload.bodyBase64).toBe('string');
+    // the multipart body carries the file bytes and the model field
+    const decoded = Buffer.from(String(upload.bodyBase64), 'base64').toString('latin1');
+    expect(decoded).toContain('audio-bytes');
+    expect(decoded).toContain('saaras:v4');
   });
 });
 

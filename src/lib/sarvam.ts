@@ -37,6 +37,20 @@ export const HARDCODED_SARVAM_API_KEY = '';
  */
 export const SUMMARY_MODEL = 'sarvam-105b';
 
+/**
+ * WHO IS ASKING (2026-12-29).
+ *
+ * The models wrote about "an AI named Nyla" as if it were a participant in the conversation — the
+ * context line on a card read "discussing … an AI named Nyla". One line names the module, the system
+ * it runs on and the moderator it writes for, so NYLA is the moderator's tool and never a party.
+ */
+const NYLA_IDENTITY =
+  'NYLA is an auto-moderation bot running on the Dumby Suite: it screens this server’s messages ' +
+  'against the server’s word lists and puts a reported message in front of a human moderator on a ' +
+  'review card. You are NYLA’s reading aid and you write for that moderator. NYLA itself is never a ' +
+  'participant in the conversation — a member mentioning NYLA or "the bot" is talking about the ' +
+  'moderator’s tool. ';
+
 /** How long one call may take before the caller gives up and carries on without it. */
 const CALL_TIMEOUT_MS = 8000;
 
@@ -54,6 +68,7 @@ declare const fetch: (
   json?(): Promise<unknown>;
   blob?(): Promise<unknown>;
   text?(): Promise<string>;
+  arrayBuffer?(): Promise<ArrayBuffer>;
 }>;
 declare const FormData: new () => { append(name: string, value: unknown): void };
 declare const Blob: new (parts: unknown[], options?: { type?: string }) => unknown;
@@ -89,7 +104,15 @@ export function sarvamConfigured(): boolean {
  */
 async function requestText(
   url: string,
-  init: { method: string; headers?: Record<string, string>; body?: string },
+  init: {
+    method: string;
+    headers?: Record<string, string>;
+    body?: string;
+    /** A binary body as base64 (2026-12-29) — a multipart upload cannot ride a text body. */
+    bodyBase64?: string;
+    /** `base64` returns the response bytes as base64 instead of text (2026-12-29). */
+    responseEncoding?: 'base64';
+  },
 ): Promise<{ status: number; text: string } | undefined> {
   const port = httpPort();
   if (port !== undefined) {
@@ -99,6 +122,8 @@ async function requestText(
         method: init.method,
         ...(init.headers === undefined ? {} : { headers: init.headers }),
         ...(init.body === undefined ? {} : { body: init.body }),
+        ...(init.bodyBase64 === undefined ? {} : { bodyBase64: init.bodyBase64 }),
+        ...(init.responseEncoding === undefined ? {} : { responseEncoding: init.responseEncoding }),
       })) as { status?: unknown; body?: unknown } | undefined;
       const status = typeof result?.status === 'number' ? result.status : 0;
       const text = typeof result?.body === 'string' ? result.body : '';
@@ -112,11 +137,16 @@ async function requestText(
       method: init.method,
       ...(init.headers === undefined ? {} : { headers: init.headers }),
       ...(init.body === undefined ? {} : { body: init.body }),
+      ...(init.bodyBase64 === undefined
+        ? {}
+        : { body: new Uint8Array(Buffer.from(init.bodyBase64, 'base64')) }),
     });
     // A Response carries `text()`; a stub that only offers `json()` is read through it.
     const text =
-      (await response.text?.()) ??
-      (response.json === undefined ? '' : JSON.stringify(await response.json()));
+      init.responseEncoding === 'base64' && typeof response.arrayBuffer === 'function'
+        ? Buffer.from(new Uint8Array(await response.arrayBuffer())).toString('base64')
+        : ((await response.text?.()) ??
+          (response.json === undefined ? '' : JSON.stringify(await response.json())));
     // A real Response always states its status; a stub may carry only `ok`.
     const status =
       typeof response.status === 'number' ? response.status : response.ok === false ? 0 : 200;
@@ -260,7 +290,8 @@ export async function translateToEnglish(
   if (text.trim() === '') return undefined;
   const raw = await chat(
     'gemma4',
-    'You render a Discord message into English for a word-list check. TRANSLATE THE MEANING, never ' +
+    NYLA_IDENTITY +
+      'You render a Discord message into English for a word-list check. TRANSLATE THE MEANING, never ' +
       'the sound, for ANY language and ANY script — Hindi, Urdu, Punjabi, Bengali, Chinese, Russian, ' +
       'Mongolian, Irish, Hebrew, Arabic and every other. A word written in Latin letters can still be ' +
       'another language: "jua" and "satta" are Hindi for gambling and render as "gambling", never as ' +
@@ -326,7 +357,8 @@ export async function summariseReport(transcript: string): Promise<AiSummary | u
   if (transcript.trim() === '') return undefined;
   const raw = await chat(
     SUMMARY_MODEL,
-    'You are reading the messages around a reported Discord message. The transcript names each ' +
+    NYLA_IDENTITY +
+      'You are reading the messages around a reported Discord message. The transcript names each ' +
       'member once and lists that member\'s own messages under the heading — every line under one ' +
       'heading is the same person, never a member called by its text. Say what happened in two or ' +
       'three short sentences, who said what to whom, and whether the reported message reads as a ' +
@@ -367,7 +399,8 @@ export async function assessMedia(
   const source = kind === 'image' ? 'an image attachment' : 'a voice note';
   const raw = await chat(
     SUMMARY_MODEL,
-    `You are reading the text taken from ${source} in a reported Discord message. Say what it shows ` +
+    NYLA_IDENTITY +
+      `You are reading the text taken from ${source} in a reported Discord message. Say what it shows ` +
       'and whether it reads as a rule violation (harassment, slurs, threats, spam, sexual content). ' +
       'Reply with JSON only: ' +
       '{"summary":"<1-2 sentences>","confidence":<0 to 1>}. Confidence is how sure you are that it ' +
@@ -492,29 +525,94 @@ export async function readImage(url: string): Promise<string | undefined> {
  * The audio is fetched from the attachment's URL and sent as the multipart `file`. The REST endpoint
  * takes clips up to 30 seconds; a longer note is not transcribed and the caller carries on without it.
  */
-export async function transcribeAudio(url: string): Promise<string | undefined> {
+/**
+ * A multipart body, as base64 (2026-12-29).
+ *
+ * The speech endpoint takes `multipart/form-data` with the audio as a file part — bytes, not text —
+ * and a Whitebox cell's only egress is the http port, whose body is a string. The body is built here
+ * as bytes and handed over base64 (`bodyBase64`), which the port decodes.
+ */
+function multipartBodyBase64(
+  boundary: string,
+  parts: readonly {
+    name: string;
+    value?: string;
+    filename?: string;
+    contentType?: string;
+    base64?: string;
+  }[],
+): string {
+  const chunks: Buffer[] = [];
+  for (const part of parts) {
+    const head =
+      part.filename === undefined
+        ? `--${boundary}\r\nContent-Disposition: form-data; name="${part.name}"\r\n\r\n`
+        : `--${boundary}\r\nContent-Disposition: form-data; name="${part.name}"; filename="${part.filename}"\r\nContent-Type: ${part.contentType ?? 'application/octet-stream'}\r\n\r\n`;
+    chunks.push(Buffer.from(head, 'utf8'));
+    chunks.push(
+      part.base64 === undefined
+        ? Buffer.from(part.value ?? '', 'utf8')
+        : Buffer.from(part.base64, 'base64'),
+    );
+    chunks.push(Buffer.from('\r\n', 'utf8'));
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`, 'utf8'));
+  return Buffer.concat(chunks).toString('base64');
+}
+
+export async function transcribeAudio(
+  url: string,
+  name?: string,
+  contentType?: string | null,
+): Promise<string | undefined> {
   const key = sarvamApiKey();
   if (key === undefined || url === '') return undefined;
   return await within(
     (async () => {
-      const audio = await fetch(url);
-      if (audio.ok === false) return undefined;
-      const bytes = await audio.blob?.();
-      if (bytes === undefined) return undefined;
-      const form = new FormData();
-      form.append('file', bytes);
-      form.append('model', 'saaras:v4');
-      form.append('mode', 'translate');
-      const response = await fetch(`${SARVAM_BASE}/speech-to-text`, {
+      // THE BYTES CROSS AS BASE64 THROUGH THE HTTP PORT (2026-12-29). A cell has no network of its
+      // own, so the bare fetch() this used to make could never succeed: voice detection never ran
+      // and no card carried a transcript. The note is downloaded as base64, the multipart body is
+      // built as bytes, and the transcript comes back as JSON.
+      const audio = await requestText(url, { method: 'GET', responseEncoding: 'base64' });
+      if (
+        audio === undefined ||
+        audio.status < 200 ||
+        audio.status >= 300 ||
+        audio.text === ''
+      ) {
+        logInfo(`nyla-voice-fetch-failed status=${audio?.status ?? 0}`);
+        return undefined;
+      }
+      const boundary = `----nyla${Date.now().toString(16)}`;
+      const bodyBase64 = multipartBodyBase64(boundary, [
+        {
+          name: 'file',
+          filename: name !== undefined && name !== '' ? name : 'voice.ogg',
+          contentType:
+            contentType !== undefined && contentType !== null && contentType !== ''
+              ? contentType
+              : 'audio/ogg',
+          base64: audio.text,
+        },
+        { name: 'model', value: 'saaras:v4' },
+        { name: 'mode', value: 'translate' },
+      ]);
+      const response = await requestText(`${SARVAM_BASE}/speech-to-text`, {
         method: 'POST',
-        headers: { 'api-subscription-key': key },
-        body: form,
+        headers: {
+          'api-subscription-key': key,
+          'content-type': `multipart/form-data; boundary=${boundary}`,
+        },
+        bodyBase64,
       });
-      if (response.ok === false) return undefined;
-      const body = (await response.json?.()) as { transcript?: string } | undefined;
+      if (response === undefined || response.status < 200 || response.status >= 300) {
+        logInfo(`nyla-voice-transcribe-failed status=${response?.status ?? 0}`);
+        return undefined;
+      }
+      const body = parseJsonText(response.text) as { transcript?: string } | undefined;
       const transcript = body?.transcript;
       return typeof transcript === 'string' && transcript.trim() !== '' ? transcript.trim() : undefined;
     })(),
-    CALL_TIMEOUT_MS * 2,
+    CALL_TIMEOUT_MS * 3,
   );
 }
